@@ -286,6 +286,67 @@ export const sendSOSSmsAlert = async ({
 };
 
 /**
+ * Dispatch free unlimited Emergency SOS alert via Telegram Bot API
+ */
+export const sendSOSTelegramAlert = async ({
+  token,
+  latitude,
+  longitude,
+  accuracy,
+  isStale = false,
+  userName,
+  userPhone,
+  chatIds,
+  eventId
+}) => {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${API_BASE_URL}/api/sos/telegram`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        latitude: latitude ?? null,
+        longitude: longitude ?? null,
+        accuracy: accuracy ?? null,
+        isStale: Boolean(isStale),
+        userName: userName || 'SecureHer User',
+        userPhone: userPhone || '',
+        chatIds: Array.isArray(chatIds) ? chatIds : null,
+        eventId: eventId || null
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+
+    const result = await response.json().catch(() => ({}));
+    return {
+      success: Boolean(response.ok && result.success),
+      channel: 'telegram',
+      telegramStatus: result.telegramStatus || (response.ok ? 'sent' : 'failed'),
+      sentCount: result.sentCount || 0,
+      message: result.message || (response.ok ? 'Telegram SOS alert sent.' : 'Telegram dispatch failed.')
+    };
+  } catch (err) {
+    return {
+      success: false,
+      channel: 'telegram',
+      telegramStatus: 'unreachable',
+      message: err.message || 'Telegram service unreachable.'
+    };
+  }
+};
+
+/**
  * Share journey progress and expected arrival with trusted contacts
  */
 export const shareJourneyProgress = async ({

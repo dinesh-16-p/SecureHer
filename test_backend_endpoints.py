@@ -15,8 +15,8 @@ from fastapi import HTTPException
 sys.path.insert(0, 'backend')
 from main import (
     app, health_check, send_sos_push_alert, share_journey_update,
-    send_sos_email_alert, send_sos_sms_alert, secureher_ai_router,
-    SOSPushRequest, JourneyShareRequest, SOSEmailRequest, SOSSmsRequest, AIRequest
+    send_sos_email_alert, send_sos_sms_alert, send_sos_telegram_alert, secureher_ai_router,
+    SOSPushRequest, JourneyShareRequest, SOSEmailRequest, SOSSmsRequest, SOSTelegramRequest, AIRequest
 )
 
 class TestBackendEndpoints(unittest.TestCase):
@@ -300,6 +300,28 @@ class TestBackendEndpoints(unittest.TestCase):
             res = send_sos_sms_alert(req, authorization="Bearer valid_token")
             self.assertTrue(res.get("success"))
             self.assertEqual(res.get("smsStatus"), "dispatched_to_carrier")
+            self.assertEqual(res.get("sentCount"), 1)
+
+    def test_sos_telegram_requires_auth(self):
+        """Security test: /api/sos/telegram must reject missing auth with 401"""
+        req = SOSTelegramRequest(latitude=19.076, longitude=72.877)
+        with patch("main.FIREBASE_API_KEY", "configured_key"):
+            with self.assertRaises(HTTPException) as ctx:
+                send_sos_telegram_alert(req, authorization=None)
+            self.assertEqual(ctx.exception.status_code, 401)
+
+    def test_sos_telegram_dispatch_success(self):
+        """Verify /api/sos/telegram sends custom SOS alert via Telegram Bot API"""
+        req = SOSTelegramRequest(latitude=19.076, longitude=72.877, userName="Dinesh")
+        ok_resp = MagicMock()
+        ok_resp.status_code = 200
+        with patch("main.verify_firebase_token", return_value={"uid": "user123", "displayName": "Dinesh"}), \
+             patch("main.TELEGRAM_BOT_TOKEN", "bot_token_test"), \
+             patch("main.TELEGRAM_CHAT_IDS", "123456789"), \
+             patch("requests.post", return_value=ok_resp):
+            res = send_sos_telegram_alert(req, authorization="Bearer valid_token")
+            self.assertTrue(res.get("success"))
+            self.assertEqual(res.get("telegramStatus"), "sent")
             self.assertEqual(res.get("sentCount"), 1)
 
 if __name__ == "__main__":

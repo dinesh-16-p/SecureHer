@@ -19,7 +19,7 @@ import {
   checkAllPermissions
 } from '../services/permissionService';
 import { sosAlarm } from '../services/audio/sosAlarm';
-import { sendSOSPushAlert, sendSOSEmailAlert, sendSOSSmsAlert, checkBackendHealth } from '../services/api/safetyApi';
+import { sendSOSPushAlert, sendSOSEmailAlert, sendSOSSmsAlert, sendSOSTelegramAlert, checkBackendHealth } from '../services/api/safetyApi';
 import {
   dispatchEmergencySms,
   isNativeSmsSupported,
@@ -139,15 +139,6 @@ export const SafetyProvider = ({ children }) => {
   useEffect(() => {
     refreshPermissions();
   }, [refreshPermissions]);
-
-  // Pre-warm live location watcher globally when authenticated & location permission is already granted
-  useEffect(() => {
-    if (!user || permissions.location !== 'granted') return;
-    const stopWarmWatch = startWatchingLocation();
-    return () => {
-      if (stopWarmWatch) stopWarmWatch();
-    };
-  }, [user, permissions.location, startWatchingLocation]);
 
   // Primary emergency contact (priority #1 configured isPrimary with valid phone, #2 any contact with valid phone, #3 isPrimary, #4 first contact)
   const primaryEmergencyContact = useMemo(() => {
@@ -342,6 +333,15 @@ export const SafetyProvider = ({ children }) => {
       }
     };
   }, []);
+
+  // Pre-warm live location watcher globally when authenticated & location permission is already granted
+  useEffect(() => {
+    if (!user || permissions.location !== 'granted') return;
+    const stopWarmWatch = startWatchingLocation();
+    return () => {
+      if (stopWarmWatch) stopWarmWatch();
+    };
+  }, [user, permissions.location, startWatchingLocation]);
 
   // Cleanup watcher on unmount
   useEffect(() => {
@@ -599,7 +599,22 @@ export const SafetyProvider = ({ children }) => {
           })
         : Promise.resolve(null);
 
-      // Dispatch Email, Push, and Web SMS in parallel
+      // Dispatch Email, Push, Web SMS, and Telegram in parallel
+      const telegramPromise = sendSOSTelegramAlert({
+        token: idToken,
+        latitude: targetLoc?.latitude ?? null,
+        longitude: targetLoc?.longitude ?? null,
+        accuracy: targetLoc?.accuracy ?? null,
+        isStale: targetLoc?.isStale ?? false,
+        userName,
+        userPhone: userProfile?.phone || '',
+        eventId: createdEventId
+      }).catch((tgErr) => ({
+        success: false,
+        telegramStatus: 'failed',
+        message: tgErr?.message || 'Telegram alert failed.'
+      }));
+
       const emailPromise = validEmailContacts.length > 0
         ? sendSOSEmailAlert({
             token: idToken,
@@ -644,7 +659,9 @@ export const SafetyProvider = ({ children }) => {
         };
       });
 
-      [emailResult, pushResult] = await Promise.all([emailPromise, pushPromise, webSmsPromise]);
+      const [emailResultResolved, pushResultResolved, , telegramResult] = await Promise.all([emailPromise, pushPromise, webSmsPromise, telegramPromise]);
+      emailResult = emailResultResolved;
+      pushResult = pushResultResolved;
 
       // 7. Update Firestore event with SMS, Email, and Push outcomes
       if (user && createdEventId) {
@@ -690,6 +707,10 @@ export const SafetyProvider = ({ children }) => {
         statusSummary += ` • Push alert sent to ${pushResult.sentCount} device(s)`;
       }
 
+      if (telegramResult?.success) {
+        statusSummary += ` • Telegram SOS sent`;
+      }
+
       if (targetLoc) {
         if (targetLoc.isStale) {
           statusSummary += ` • Stale GPS (${targetLoc.ageSec || Math.round(targetLoc.ageMs / 1000)}s)`;
@@ -722,6 +743,9 @@ export const SafetyProvider = ({ children }) => {
         pushDispatched: pushResult.success && pushResult.sentCount > 0,
         pushStatus: pushResult.pushStatus,
         pushSentCount: pushResult.sentCount || 0,
+        telegramDispatched: Boolean(telegramResult?.success),
+        telegramStatus: telegramResult?.telegramStatus || 'idle',
+        telegramMessage: telegramResult?.message || null,
         backendAvailable: pushResult.backendAvailable ?? emailResult.backendAvailable,
         message: statusSummary,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

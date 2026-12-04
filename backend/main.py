@@ -35,6 +35,8 @@ FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").s
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
 TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_IDS = os.getenv("TELEGRAM_CHAT_IDS", "").strip()
 
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "her-a955f").strip()
 
@@ -157,6 +159,16 @@ class SOSSmsRequest(BaseModel):
     userName: Optional[str] = "SecureHer User"
     eventId: Optional[str] = None
 
+class SOSTelegramRequest(BaseModel):
+    chatIds: Optional[List[str]] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
+    isStale: Optional[bool] = False
+    userName: Optional[str] = "SecureHer User"
+    userPhone: Optional[str] = ""
+    eventId: Optional[str] = None
+
 def verify_firebase_token(auth_header: Optional[str]) -> Optional[dict]:
     if not auth_header or not auth_header.startswith("Bearer "):
         return None
@@ -189,6 +201,7 @@ def health_check():
     brevo_configured = bool(BREVO_API_KEY and len(BREVO_API_KEY) > 10 and BREVO_SENDER_EMAIL)
     gemini_configured = bool(GEMINI_API_KEY and len(GEMINI_API_KEY) > 10)
     twilio_configured = bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER)
+    telegram_configured = bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS)
     return {
         "status": "healthy",
         "service": "SecureHer Women's Security Backend",
@@ -197,6 +210,7 @@ def health_check():
         "brevoConfigured": brevo_configured,
         "senderConfigured": bool(BREVO_SENDER_EMAIL),
         "twilioConfigured": twilio_configured,
+        "telegramConfigured": telegram_configured,
         "geminiConfigured": gemini_configured,
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
@@ -854,6 +868,90 @@ def send_sos_sms_alert(req: SOSSmsRequest, authorization: Optional[str] = Header
         "recipients": valid_numbers,
         "failedRecipients": failed_to,
         "message": failed_to[0]["error"] if failed_to else "Twilio SMS dispatch failed."
+    }
+
+@app.post("/api/sos/telegram")
+def send_sos_telegram_alert(req: SOSTelegramRequest, authorization: Optional[str] = Header(None)):
+    """
+    Dispatches free unlimited Emergency SOS alerts with clickable Google Maps link via Telegram Bot API.
+    """
+    logger.info("Received SOS Telegram alert dispatch request")
+    auth_user = require_authenticated_user(authorization, "emergency SOS Telegram dispatch")
+    user_name = auth_user.get("displayName") if auth_user and auth_user.get("displayName") else (req.userName or "SecureHer User")
+
+    if not TELEGRAM_BOT_TOKEN:
+        return {
+            "success": False,
+            "telegramStatus": "missing_credentials",
+            "sentCount": 0,
+            "message": "Telegram Bot token is not configured on backend."
+        }
+
+    env_chats = [c.strip() for c in TELEGRAM_CHAT_IDS.split(",") if c.strip()]
+    req_chats = [str(c).strip() for c in (req.chatIds or []) if str(c).strip()]
+    target_chats = list(dict.fromkeys(req_chats + env_chats))
+
+    if not target_chats:
+        return {
+            "success": False,
+            "telegramStatus": "no_chat_ids",
+            "sentCount": 0,
+            "message": "No Telegram chat IDs configured (TELEGRAM_CHAT_IDS)."
+        }
+
+    ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    time_str = ist.strftime("%d %b %Y, %I:%M:%S %p IST")
+
+    lines = [
+        "🚨 <b>EMERGENCY SOS ALERT</b>",
+        f"<b>Person:</b> {user_name}",
+    ]
+    if req.userPhone:
+        lines.append(f"<b>Phone:</b> {req.userPhone}")
+    lines.append(f"<b>Time:</b> {time_str}")
+    if req.latitude is not None and req.longitude is not None:
+        acc_note = f" (±{int(round(req.accuracy))}m)" if req.accuracy is not None else ""
+        if req.isStale:
+            acc_note += " [Stale]"
+        maps_url = f"https://maps.google.com/?q={req.latitude:.5f},{req.longitude:.5f}"
+        lines.append(f"<b>Location{acc_note}:</b> {req.latitude:.5f}, {req.longitude:.5f}")
+        lines.append(f'📍 <a href="{maps_url}">Open Live Location on Google Maps</a>')
+    else:
+        lines.append("<b>Location:</b> Unavailable at trigger time")
+
+    text_body = "\n".join(lines)
+    tg_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    sent_chats = []
+    failed_chats = []
+
+    for cid in target_chats:
+        try:
+            r = requests.post(
+                tg_url,
+                json={"chat_id": cid, "text": text_body, "parse_mode": "HTML", "disable_web_page_preview": False},
+                timeout=10
+            )
+            if r.status_code == 200:
+                sent_chats.append(cid)
+            else:
+                failed_chats.append({"chatId": cid, "error": r.text[:200]})
+        except Exception as exc:
+            failed_chats.append({"chatId": cid, "error": str(exc)})
+
+    if sent_chats:
+        return {
+            "success": True,
+            "telegramStatus": "sent",
+            "sentCount": len(sent_chats),
+            "message": f"Telegram SOS alert sent to {len(sent_chats)} chat(s)."
+        }
+
+    return {
+        "success": False,
+        "telegramStatus": "failed",
+        "sentCount": 0,
+        "failedChats": failed_chats,
+        "message": failed_chats[0]["error"] if failed_chats else "Telegram dispatch failed."
     }
 
 @app.post("/api/ai")
