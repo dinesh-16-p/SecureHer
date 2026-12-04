@@ -140,6 +140,15 @@ export const SafetyProvider = ({ children }) => {
     refreshPermissions();
   }, [refreshPermissions]);
 
+  // Pre-warm live location watcher globally when authenticated & location permission is already granted
+  useEffect(() => {
+    if (!user || permissions.location !== 'granted') return;
+    const stopWarmWatch = startWatchingLocation();
+    return () => {
+      if (stopWarmWatch) stopWarmWatch();
+    };
+  }, [user, permissions.location, startWatchingLocation]);
+
   // Primary emergency contact (priority #1 configured isPrimary with valid phone, #2 any contact with valid phone, #3 isPrimary, #4 first contact)
   const primaryEmergencyContact = useMemo(() => {
     if (!emergencyContacts || emergencyContacts.length === 0) return null;
@@ -190,6 +199,19 @@ export const SafetyProvider = ({ children }) => {
         timeout,
         maxAgeMs
       });
+      // Do not overwrite a fresh street-level fix with a much coarser IP fix
+      const existing = currentLocationRef.current;
+      if (
+        existing &&
+        isLocationFresh(existing, LOCATION_MAX_AGE_MS) &&
+        existing.accuracy != null &&
+        existing.accuracy <= 150 &&
+        loc?.accuracy != null &&
+        loc.accuracy > existing.accuracy * 3
+      ) {
+        setIsLocating(false);
+        return existing;
+      }
       setCurrentLocation(loc);
       setIsLocating(false);
       refreshPermissions();
@@ -380,17 +402,29 @@ export const SafetyProvider = ({ children }) => {
       if (cachedLoc?.isCalibrated) {
         targetLoc = { ...cachedLoc, timestamp: Date.now(), ageMs: 0, isFresh: true, isStale: false };
         locationStatus = 'fresh';
-      } else if (cachedLoc && isLocationFresh(cachedLoc, 30000)) {
+      } else if (cachedLoc && isLocationFresh(cachedLoc, 45000) && cachedLoc.accuracy != null && cachedLoc.accuracy <= 150) {
+        // Street-level fix already warm and fresh — dispatch immediately with 0ms delay
         targetLoc = { ...cachedLoc, isFresh: true, isStale: false };
         locationStatus = 'fresh';
       } else {
         // Quick fresh GPS attempt (timeout: 5000ms max, accepts cached fix up to 30s if hardware GPS is slow)
         try {
-          targetLoc = await requestLocationAccess({ maximumAge: 30000, timeout: 5000 });
-          targetLoc.isFresh = true;
-          targetLoc.isStale = false;
-          locationStatus = 'fresh';
-          setCurrentLocation(targetLoc);
+          const freshLoc = await requestLocationAccess({ maximumAge: 30000, timeout: 5000 });
+          if (
+            cachedLoc &&
+            isLocationFresh(cachedLoc, LOCATION_MAX_AGE_MS) &&
+            cachedLoc.accuracy != null &&
+            cachedLoc.accuracy <= 150 &&
+            freshLoc?.accuracy != null &&
+            freshLoc.accuracy > cachedLoc.accuracy * 3
+          ) {
+            targetLoc = { ...cachedLoc, isFresh: false, isStale: false, isRecent: true };
+            locationStatus = 'recent';
+          } else {
+            targetLoc = { ...freshLoc, isFresh: true, isStale: false };
+            locationStatus = 'fresh';
+            setCurrentLocation(targetLoc);
+          }
         } catch (locErr) {
           console.warn('SOS fresh location request note:', locErr.message);
           const latestLoc = currentLocationRef.current || currentLocation;

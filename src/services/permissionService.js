@@ -166,13 +166,14 @@ export const requestLocationAccess = (options = {}) => {
           if (!bestFix || (fix.accuracy != null && (bestFix.accuracy == null || fix.accuracy < bestFix.accuracy))) {
             bestFix = fix;
           }
-          // Resolve immediately on street-level Wi-Fi or GPS lock (<= 80m), or give coarse fix up to 1.5s to refine
+          // Resolve immediately on street-level Wi-Fi or GPS lock (<= 80m), or give coarse fix up to 3s to refine
           if (fix.accuracy != null && fix.accuracy <= targetAccuracy) {
             finish(fix);
           } else if (bestFix) {
+            const refineDelayMs = fix.accuracy != null && fix.accuracy <= 150 ? 1200 : 3000;
             setTimeout(() => {
               if (!resolved && bestFix) finish(bestFix);
-            }, 1200);
+            }, refineDelayMs);
           }
         },
         (err) => {
