@@ -490,7 +490,17 @@ export const updateJourneyLocation = async (uid, journeyId, locationDataOrLat, m
     acc = maybeAcc ?? null;
   }
 
-  if (lat == null || lon == null || !journeyId) return;
+  if (
+    typeof lat !== 'number' ||
+    typeof lon !== 'number' ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 || lat > 90 ||
+    lon < -180 || lon > 180 ||
+    !journeyId
+  ) {
+    return;
+  }
 
   const now = new Date();
   const journeyRef = doc(db, 'users', uid, 'journeys', journeyId);

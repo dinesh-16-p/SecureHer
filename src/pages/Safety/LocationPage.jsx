@@ -47,7 +47,8 @@ const LocationPage = () => {
     isLocating,
     getCurrentPosition,
     startWatchingLocation,
-    setManualLocation
+    setManualLocation,
+    getAccuracyDisplayLabel
   } = useSafety();
 
   const mapContainerRef = useRef(null);
@@ -334,12 +335,13 @@ const LocationPage = () => {
     });
   }, [currentLocation, createMarkerElement, setManualLocation]);
 
-  // ── 9. Manual recenter ────────────────────────────────────────────────────────
-  const handleRecenter = useCallback(() => {
-    getCurrentPosition();
-    if (mapRef.current && currentLocation) {
+  // ── 9. Manual recenter (fetches fresh validated device GPS before centering) ───
+  const handleRecenter = useCallback(async () => {
+    const fresh = await getCurrentPosition({ forceFresh: true, timeout: 20000 });
+    const target = fresh || currentLocation;
+    if (mapRef.current && target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)) {
       mapRef.current.flyTo({
-        center: [currentLocation.longitude, currentLocation.latitude],
+        center: [target.longitude, target.latitude],
         zoom: 16,
         essential: true,
       });
@@ -865,8 +867,8 @@ const LocationPage = () => {
                   label: 'Accuracy',
                   value: currentLocation?.isCalibrated
                     ? 'Exact (Manually Calibrated)'
-                    : currentLocation?.accuracy
-                    ? `±${Math.round(currentLocation.accuracy)} m (${accuracyLevel ? accuracyLevel.toUpperCase() : 'UNKNOWN'})`
+                    : currentLocation?.accuracy != null
+                    ? `±${Math.round(currentLocation.accuracy)} m (${getAccuracyDisplayLabel ? getAccuracyDisplayLabel(currentLocation.accuracy) : (accuracyLevel || 'Unknown')})`
                     : '—',
                   warn: accuracyLevel === 'poor' && !currentLocation?.isCalibrated
                 },

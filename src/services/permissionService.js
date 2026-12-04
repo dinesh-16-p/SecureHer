@@ -26,7 +26,23 @@ export const ACCURACY_THRESHOLDS = {
 };
 
 /**
- * Categorize GPS accuracy into High, Moderate, or Poor.
+ * Validate geographic coordinates (rejects NaN, Infinity, non-numbers, and out-of-range values).
+ */
+export const isValidCoordinates = (latitude, longitude) => {
+  return (
+    typeof latitude === 'number' &&
+    typeof longitude === 'number' &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+};
+
+/**
+ * Categorize GPS accuracy into High, Moderate, or Poor (engine internal).
  * High: <= 20m, Moderate: 21-100m, Poor: > 100m
  */
 export const getAccuracyCategory = (accuracyMeters) => {
@@ -34,6 +50,18 @@ export const getAccuracyCategory = (accuracyMeters) => {
   if (accuracyMeters <= ACCURACY_THRESHOLDS.HIGH) return 'high';
   if (accuracyMeters <= ACCURACY_THRESHOLDS.MODERATE) return 'moderate';
   return 'poor';
+};
+
+/**
+ * Human-readable UI accuracy categories:
+ * 0-10m: Very Good | 10-30m: Good | 30-100m: Approximate | >100m: Low Accuracy
+ */
+export const getAccuracyDisplayLabel = (accuracyMeters) => {
+  if (accuracyMeters == null || !Number.isFinite(accuracyMeters) || accuracyMeters < 0) return 'Unknown';
+  if (accuracyMeters <= 10) return 'Very Good';
+  if (accuracyMeters <= 30) return 'Good';
+  if (accuracyMeters <= 100) return 'Approximate';
+  return 'Low Accuracy';
 };
 
 /**
@@ -53,9 +81,14 @@ export const isLocationFresh = (locationOrTimestamp, maxAgeMs = LOCATION_MAX_AGE
  * Normalizes and annotates a raw GeolocationPosition with quality metadata.
  */
 export const formatLocationFix = (position, customOptions = {}) => {
-  const coords = position.coords || {};
+  const coords = position?.coords || {};
+  if (!isValidCoordinates(coords.latitude, coords.longitude)) {
+    return null;
+  }
   const timestamp = position.timestamp || Date.now();
-  const accuracy = typeof coords.accuracy === 'number' ? Math.round(coords.accuracy * 10) / 10 : null;
+  const accuracy = typeof coords.accuracy === 'number' && Number.isFinite(coords.accuracy)
+    ? Math.round(coords.accuracy * 10) / 10
+    : null;
   const ageMs = Math.max(0, Date.now() - timestamp);
   const maxAge = customOptions.maxAgeMs || LOCATION_MAX_AGE_MS;
   const isFresh = ageMs <= maxAge;
@@ -79,7 +112,7 @@ export const formatLocationFix = (position, customOptions = {}) => {
 export const requestLocationAccess = (options = {}) => {
   const {
     enableHighAccuracy = true,
-    timeout = 6000,
+    timeout = 20000,
     maximumAge = 0, // Default to 0 to prefer a fresh hardware fix for safety operations
     maxAgeMs = LOCATION_MAX_AGE_MS,
     targetAccuracy = 80 // Resolve immediately on satellite GPS (<=25m) or street-level Wi-Fi (<=80m)
@@ -163,6 +196,7 @@ export const requestLocationAccess = (options = {}) => {
       watchId = navigator.geolocation.watchPosition(
         (position) => {
           const fix = formatLocationFix(position, { maxAgeMs, source: 'gps' });
+          if (!fix) return;
           if (!bestFix || (fix.accuracy != null && (bestFix.accuracy == null || fix.accuracy < bestFix.accuracy))) {
             bestFix = fix;
           }
@@ -219,7 +253,7 @@ export const watchLocationAccess = (onSuccess, onError, options = {}) => {
   return navigator.geolocation.watchPosition(
     (position) => {
       const fix = formatLocationFix(position, { maxAgeMs, source: 'watch' });
-      if (onSuccess) onSuccess(fix);
+      if (fix && onSuccess) onSuccess(fix);
     },
     (error) => {
       if (onError) onError(error);

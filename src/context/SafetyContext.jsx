@@ -13,7 +13,9 @@ import {
   watchLocationAccess,
   clearLocationWatch,
   isLocationFresh,
+  isValidCoordinates,
   getAccuracyCategory,
+  getAccuracyDisplayLabel,
   LOCATION_MAX_AGE_MS,
   ACCURACY_THRESHOLDS,
   checkAllPermissions
@@ -240,6 +242,9 @@ export const SafetyProvider = ({ children }) => {
       return;
     }
     const { latitude, longitude, accuracy = 5, address = null } = coords;
+    if (!isValidCoordinates(latitude, longitude)) {
+      return;
+    }
     const manualFix = {
       latitude,
       longitude,
@@ -846,7 +851,9 @@ export const SafetyProvider = ({ children }) => {
     startWatchingLocation,
     setManualLocation,
     isLocationFresh,
+    isValidCoordinates,
     getAccuracyCategory,
+    getAccuracyDisplayLabel,
     LOCATION_MAX_AGE_MS,
     ACCURACY_THRESHOLDS,
     permissions,

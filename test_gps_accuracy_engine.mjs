@@ -2,6 +2,8 @@ import {
   LOCATION_MAX_AGE_MS,
   ACCURACY_THRESHOLDS,
   getAccuracyCategory,
+  getAccuracyDisplayLabel,
+  isValidCoordinates,
   isLocationFresh,
   formatLocationFix
 } from './src/services/permissionService.js';
@@ -119,5 +121,28 @@ if (formattedStale.isFresh || !formattedStale.isStale) {
 console.log('  ✓ 350m accuracy correctly categorized as "poor"');
 console.log('  ✓ 5m old fix correctly identified as "stale"');
 console.log('✓ Test 4 Passed: Poor/Stale fix properly tagged without discarding.\n');
+
+// 5. Test Coordinate Validation & UI Accuracy Display Labels
+console.log('[TEST 5] Testing Coordinate Validation & UI Accuracy Display Labels...');
+if (isValidCoordinates(NaN, 72.8) || isValidCoordinates(95, 72.8) || isValidCoordinates(19.0, 181) || isValidCoordinates(19.0, Infinity)) {
+  throw new Error('isValidCoordinates accepted invalid coordinates!');
+}
+if (!isValidCoordinates(16.7318, 73.9079)) {
+  throw new Error('isValidCoordinates rejected valid coordinates!');
+}
+if (formatLocationFix({ coords: { latitude: NaN, longitude: 72.8 } }) !== null) {
+  throw new Error('formatLocationFix should return null for NaN coordinates!');
+}
+const labelChecks = [
+  [8, 'Very Good'],
+  [25, 'Good'],
+  [65, 'Approximate'],
+  [250, 'Low Accuracy']
+];
+labelChecks.forEach(([acc, exp]) => {
+  const got = getAccuracyDisplayLabel(acc);
+  if (got !== exp) throw new Error(`getAccuracyDisplayLabel(${acc}) returned "${got}", expected "${exp}"`);
+});
+console.log('✓ Test 5 Passed: Coordinate validation & UI accuracy labels verified.\n');
 
 console.log('=== ALL GPS ENGINE TESTS PASSED WITH 0 ERRORS ===\n');
