@@ -416,26 +416,6 @@ const SOSPage = () => {
                 )}
               </div>
 
-              {/* Telegram Instant Bot Alert Status */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.9rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--color-primary)' }}>
-                  <MessageSquare size={18} color="var(--color-secondary)" /> <strong>Telegram SOS:</strong>
-                </span>
-                {sosStatus.telegramDispatched ? (
-                  <span style={{ color: '#2E7D32', fontWeight: 700 }}>
-                    Sent to Telegram ✓
-                  </span>
-                ) : sosStatus.telegramStatus === 'missing_credentials' || sosStatus.telegramStatus === 'no_chat_ids' ? (
-                  <span style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem', fontStyle: 'italic' }}>
-                    Pending bot token / chat ID setup
-                  </span>
-                ) : (
-                  <span style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>
-                    {sosStatus.telegramMessage || 'Telegram alert standby'}
-                  </span>
-                )}
-              </div>
-
               {/* FCM Push Notification Status */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.9rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--color-primary)' }}>
