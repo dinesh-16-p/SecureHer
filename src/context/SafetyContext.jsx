@@ -422,22 +422,22 @@ export const SafetyProvider = ({ children }) => {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
 
-      // 2. Fast non-blocking GPS (always read latest ref so concurrent/cached fixes are never missed):
-      const cachedLoc = currentLocationRef.current || currentLocation;
+      // 2. Fresh device GPS (never use manually calibrated pin or fabricate timestamps for SOS):
+      const rawCachedLoc = currentLocationRef.current || currentLocation;
+      const cachedLoc = rawCachedLoc && !rawCachedLoc.isCalibrated && rawCachedLoc.source !== 'manual_calibration'
+        ? rawCachedLoc
+        : null;
       let targetLoc = null;
       let locationStatus = 'unavailable';
 
-      if (cachedLoc?.isCalibrated) {
-        targetLoc = { ...cachedLoc, timestamp: Date.now(), ageMs: 0, isFresh: true, isStale: false };
-        locationStatus = 'fresh';
-      } else if (cachedLoc && isLocationFresh(cachedLoc, 45000) && cachedLoc.accuracy != null && cachedLoc.accuracy <= 150) {
-        // Street-level fix already warm and fresh — dispatch immediately with 0ms delay
+      if (cachedLoc && isLocationFresh(cachedLoc, 45000) && cachedLoc.accuracy != null && cachedLoc.accuracy <= 150) {
+        // Street-level device fix already warm and fresh — dispatch immediately with 0ms delay
         targetLoc = { ...cachedLoc, isFresh: true, isStale: false };
         locationStatus = 'fresh';
       } else {
-        // Quick fresh GPS attempt (timeout: 5000ms max, accepts cached fix up to 30s if hardware GPS is slow)
+        // Request fresh device location (maximumAge: 0)
         try {
-          const freshLoc = await requestLocationAccess({ maximumAge: 30000, timeout: 5000 });
+          const freshLoc = await requestLocationAccess({ maximumAge: 0, timeout: 10000 });
           if (
             cachedLoc &&
             isLocationFresh(cachedLoc, LOCATION_MAX_AGE_MS) &&
@@ -452,10 +452,14 @@ export const SafetyProvider = ({ children }) => {
             targetLoc = { ...freshLoc, isFresh: true, isStale: false };
             locationStatus = 'fresh';
             setCurrentLocation(targetLoc);
+            currentLocationRef.current = targetLoc;
           }
         } catch (locErr) {
           console.warn('SOS fresh location request note:', locErr.message);
-          const latestLoc = currentLocationRef.current || currentLocation;
+          const rawLatestLoc = currentLocationRef.current || currentLocation;
+          const latestLoc = rawLatestLoc && !rawLatestLoc.isCalibrated && rawLatestLoc.source !== 'manual_calibration'
+            ? rawLatestLoc
+            : null;
 
           if (latestLoc && isLocationFresh(latestLoc, LOCATION_MAX_AGE_MS)) {
             // Fix was acquired within the past 120s

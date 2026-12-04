@@ -85,8 +85,12 @@ const LocationPage = () => {
   const [tapToPinActive, setTapToPinActive] = useState(false);
   const [calibrationNotice, setCalibrationNotice] = useState(null);
 
-  // ── 1. Sequential location acquisition on mount (no competing simultaneous requests) ──
+  // ── 1. Acquire & watch on mount ONLY if permission is already granted; otherwise wait for user click ──
   useEffect(() => {
+    if (permissions?.location !== 'granted' && permissions?.location !== 'coarse-only') {
+      return undefined;
+    }
+
     let active = true;
     let stopWatch = null;
 
@@ -101,7 +105,7 @@ const LocationPage = () => {
       active = false;
       if (stopWatch) stopWatch();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [permissions?.location]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 2. Create map ONCE ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -466,7 +470,7 @@ const LocationPage = () => {
             onClick={handleRecenter}
             disabled={isLocating}
           >
-            {isLocating ? 'Locating...' : 'Get My Current Location'}
+            {isLocating ? 'Locating...' : 'Get Current Location'}
           </Button>
         </div>
       )}
@@ -853,7 +857,7 @@ const LocationPage = () => {
                   onClick={handleRecenter}
                   disabled={isLocating}
                 >
-                  {isLocating ? 'Locating...' : 'Get My Current Location'}
+                  {isLocating ? 'Locating...' : 'Get Current Location'}
                 </Button>
                 <Button
                   variant={sharing ? 'emergency' : 'secondary'}
