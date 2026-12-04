@@ -65,7 +65,7 @@ export const sendSOSEmailAlert = async ({
       userName: userName || 'SecureHer User',
       userPhone: userPhone || '',
       eventId: eventId || null,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
     };
 
     let response = await fetch(`${API_BASE_URL}/api/sos/email`, {
@@ -164,7 +164,7 @@ export const sendSOSPushAlert = async ({
       userName: userName || 'SecureHer User',
       userPhone: userPhone || '',
       eventId: eventId || null,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
     };
 
     const response = await fetch(`${API_BASE_URL}/api/sos/push`, {

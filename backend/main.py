@@ -3,7 +3,7 @@ import sys
 import logging
 import re
 from typing import Optional, Dict, Any, List
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException, Header, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -415,67 +415,87 @@ def send_sos_email_alert(req: SOSEmailRequest, authorization: Optional[str] = He
         map_link = f"https://www.google.com/maps?q={req.latitude},{req.longitude}"
         location_status = "available"
 
-    formatted_time = req.timestamp or datetime.now().strftime("%B %d, %Y at %I:%M %p")
+    if req.timestamp:
+        try:
+            dt = datetime.fromisoformat(req.timestamp.replace("Z", "+00:00"))
+            ist = dt.astimezone(timezone(timedelta(hours=5, minutes=30)))
+            formatted_time = ist.strftime("%d %b %Y, %I:%M:%S %p IST")
+        except Exception:
+            formatted_time = req.timestamp
+    else:
+        ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+        formatted_time = ist.strftime("%d %b %Y, %I:%M:%S %p IST")
 
     subject = f"🚨 SECUREHER EMERGENCY ALERT — {user_name} activated SOS!"
+
+    phone_row = (
+        f'<tr><td style="padding:10px 12px;border-bottom:1px solid #F6DDE5;color:#5B214F;font-weight:700;width:40%;">Phone</td>'
+        f'<td style="padding:10px 12px;border-bottom:1px solid #F6DDE5;color:#1E1A1D;"><a href="tel:{req.userPhone}" style="color:#D92D3A;font-weight:700;text-decoration:none;">{req.userPhone}</a></td></tr>'
+        if req.userPhone else ''
+    )
+
+    map_section = (
+        f'<div style="text-align:center;margin:22px 0;">'
+        f'<a href="{map_link}" target="_blank" style="display:inline-block;background-color:#D92D3A;color:#FFFFFF;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px;font-size:15px;">📍 Open Live Location on Google Maps</a>'
+        f'</div>'
+        if map_link else
+        '<div style="margin:18px 0;padding:12px 14px;background:#FFF7ED;border:1px solid #FDBA74;border-radius:8px;color:#9A3412;font-size:13px;">'
+        '<strong>Location Notice:</strong> Live GPS coordinates were unavailable at trigger time. Please call immediately to verify their whereabouts.'
+        '</div>'
+    )
+
+    track_step = (
+        '<li style="margin-bottom:6px;">Open their live GPS coordinates using the Google Maps button above.</li>'
+        if map_link else ''
+    )
 
     html_content = f"""<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
-  <style>
-    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #FBF8F9; margin: 0; padding: 20px; }}
-    .card {{ max-width: 580px; margin: 0 auto; background: #FFFFFF; border-radius: 12px; border: 2px solid #D92D3A; box-shadow: 0 8px 30px rgba(217, 45, 58, 0.15); overflow: hidden; }}
-    .header {{ background: linear-gradient(135deg, #D92D3A, #C75B7A); color: #FFFFFF; padding: 25px; text-align: center; }}
-    .body {{ padding: 30px; color: #1E1A1D; line-height: 1.6; }}
-    .alert-box {{ background: #FDF2F2; border-left: 4px solid #D92D3A; padding: 15px; border-radius: 6px; margin-bottom: 20px; }}
-    .info-row {{ display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #F6DDE5; font-size: 14px; }}
-    .btn {{ display: inline-block; background-color: #D92D3A; color: #FFFFFF !important; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; margin-top: 20px; text-align: center; font-size: 15px; }}
-    .footer {{ background-color: #F8F5F7; padding: 15px; text-align: center; font-size: 12px; color: #8F7084; }}
-  </style>
 </head>
-<body>
-  <div class="card">
-    <div class="header">
-      <h1 style="margin:0; font-size: 24px;">🚨 EMERGENCY SOS ALERT</h1>
-      <p style="margin: 5px 0 0 0; opacity: 0.9;">SecureHer Women Safety Network</p>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#FBF8F9;margin:0;padding:20px;">
+  <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border-radius:12px;border:2px solid #D92D3A;overflow:hidden;">
+    <div style="background:linear-gradient(135deg,#D92D3A,#C75B7A);color:#FFFFFF;padding:24px;text-align:center;">
+      <h1 style="margin:0;font-size:22px;letter-spacing:0.5px;">🚨 EMERGENCY SOS ALERT</h1>
+      <p style="margin:6px 0 0 0;font-size:13px;opacity:0.95;">SecureHer Women Safety Network</p>
     </div>
-    <div class="body">
-      <div class="alert-box">
-        <strong style="color: #D92D3A; font-size: 16px;">{user_name} has activated an emergency SOS!</strong>
-        <p style="margin: 5px 0 0 0; font-size: 14px; color: #5B214F;">
-          You are designated as their trusted emergency contact. Please contact them or seek appropriate local emergency assistance immediately.
+    <div style="padding:26px;color:#1E1A1D;line-height:1.6;">
+      <div style="background:#FDF2F2;border-left:4px solid #D92D3A;padding:14px 16px;border-radius:6px;margin-bottom:20px;">
+        <strong style="color:#D92D3A;font-size:16px;">{user_name} has activated an emergency SOS!</strong>
+        <p style="margin:6px 0 0 0;font-size:14px;color:#5B214F;">
+          You are listed as their trusted emergency contact. Please reach out or contact local emergency responders right away.
         </p>
       </div>
 
-      <div style="margin-bottom: 20px;">
-        <div class="info-row">
-          <strong>User Name:</strong>
-          <span>{user_name}</span>
-        </div>
-        {f'<div class="info-row"><strong>User Phone:</strong><span><a href="tel:{req.userPhone}">{req.userPhone}</a></span></div>' if req.userPhone else ''}
-        <div class="info-row">
-          <strong>Time of Activation:</strong>
-          <span>{formatted_time}</span>
-        </div>
-        <div class="info-row">
-          <strong>GPS Location:</strong>
-          <span>{location_text}</span>
-        </div>
-      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px;background:#FFFBFD;border:1px solid #F6DDE5;border-radius:8px;">
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #F6DDE5;color:#5B214F;font-weight:700;width:40%;">Person</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #F6DDE5;color:#1E1A1D;font-weight:600;">{user_name}</td>
+        </tr>
+        {phone_row}
+        <tr>
+          <td style="padding:10px 12px;border-bottom:1px solid #F6DDE5;color:#5B214F;font-weight:700;">Time Activated</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #F6DDE5;color:#1E1A1D;">{formatted_time}</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 12px;color:#5B214F;font-weight:700;">GPS Location</td>
+          <td style="padding:10px 12px;color:#1E1A1D;">{location_text}</td>
+        </tr>
+      </table>
 
-      {f'<div style="text-align: center;"><a href="{map_link}" class="btn" target="_blank">📍 Open Live Location on Google Maps</a></div>' if map_link else ''}
+      {map_section}
 
-      <div style="margin-top: 25px; font-size: 13px; color: #5B214F; background: #FAF5F7; padding: 15px; border-radius: 6px;">
+      <div style="margin-top:20px;font-size:13px;color:#5B214F;background:#FAF5F7;padding:14px 16px;border-radius:8px;">
         <strong>Immediate Steps:</strong>
-        <ul style="margin: 5px 0 0 0; padding-left: 20px;">
-          <li>Call {user_name} immediately to confirm their status.</li>
-          <li>Track their GPS coordinates using the link above.</li>
-          <li>If they are in immediate danger or unreachable, dial National Emergency Helpline (112 / Police).</li>
+        <ul style="margin:8px 0 0 0;padding-left:18px;">
+          <li style="margin-bottom:6px;">Call {user_name} immediately to confirm they are safe.</li>
+          {track_step}
+          <li>If unreachable or in immediate danger, dial <strong>112</strong> (National Emergency Helpline).</li>
         </ul>
       </div>
     </div>
-    <div class="footer">
+    <div style="background-color:#F8F5F7;padding:14px;text-align:center;font-size:12px;color:#8F7084;">
       Dispatched automatically by SecureHer Women Safety Application.
     </div>
   </div>

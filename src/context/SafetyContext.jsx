@@ -349,41 +349,42 @@ export const SafetyProvider = ({ children }) => {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
 
-      // 2. Fast non-blocking GPS:
-      // If current fix is fresh (< 30s), use it immediately without waiting!
+      // 2. Fast non-blocking GPS (always read latest ref so concurrent/cached fixes are never missed):
+      const cachedLoc = currentLocationRef.current || currentLocation;
       let targetLoc = null;
       let locationStatus = 'unavailable';
 
-      if (currentLocation && isLocationFresh(currentLocation, 30000)) {
-        targetLoc = { ...currentLocation, isFresh: true, isStale: false };
+      if (cachedLoc && isLocationFresh(cachedLoc, 30000)) {
+        targetLoc = { ...cachedLoc, isFresh: true, isStale: false };
         locationStatus = 'fresh';
       } else {
-        // Quick fresh GPS attempt (timeout: 3500ms max so emergency is never delayed)
+        // Quick fresh GPS attempt (timeout: 5000ms max, accepts cached fix up to 30s if hardware GPS is slow)
         try {
-          targetLoc = await requestLocationAccess({ maximumAge: 0, timeout: 3500 });
+          targetLoc = await requestLocationAccess({ maximumAge: 30000, timeout: 5000 });
           targetLoc.isFresh = true;
           targetLoc.isStale = false;
           locationStatus = 'fresh';
           setCurrentLocation(targetLoc);
         } catch (locErr) {
           console.warn('SOS fresh location request note:', locErr.message);
+          const latestLoc = currentLocationRef.current || currentLocation;
 
-          if (currentLocation && isLocationFresh(currentLocation, LOCATION_MAX_AGE_MS)) {
+          if (latestLoc && isLocationFresh(latestLoc, LOCATION_MAX_AGE_MS)) {
             // Fix was acquired within the past 120s
-            const ageSec = Math.max(0, Math.round((Date.now() - currentLocation.timestamp) / 1000));
+            const ageSec = Math.max(0, Math.round((Date.now() - latestLoc.timestamp) / 1000));
             targetLoc = {
-              ...currentLocation,
+              ...latestLoc,
               isFresh: false,
               isStale: false,
               isRecent: true,
               ageSec
             };
             locationStatus = 'recent';
-          } else if (currentLocation) {
+          } else if (latestLoc) {
             // Fix is older than 120s — mark clearly as stale
-            const ageSec = Math.max(0, Math.round((Date.now() - currentLocation.timestamp) / 1000));
+            const ageSec = Math.max(0, Math.round((Date.now() - latestLoc.timestamp) / 1000));
             targetLoc = {
-              ...currentLocation,
+              ...latestLoc,
               isFresh: false,
               isStale: true,
               staleReason: `GPS fix is stale by ${ageSec}s`,
