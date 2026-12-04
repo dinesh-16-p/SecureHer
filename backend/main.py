@@ -1,5 +1,8 @@
 import os
 import sys
+import math
+import subprocess
+import ipaddress
 import logging
 import re
 from typing import Optional, Dict, Any, List
@@ -45,6 +48,7 @@ FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").s
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
 TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+UNWIRED_LABS_API_KEY = os.getenv("UNWIRED_LABS_API_KEY", "").strip()
 
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "her-a955f").strip()
 
@@ -901,6 +905,135 @@ async def twilio_delivery_status_callback(request: Request):
 
     logger.info("Twilio status callback processed: sid=%s status=%s", message_sid, delivery_status)
     return {"received": True, "messageSid": message_sid, "deliveryStatus": delivery_status}
+
+def _scan_windows_wifi_bssids() -> List[Dict[str, Any]]:
+    """
+    Scans nearby Wi-Fi BSSIDs on Windows using netsh wlan when available.
+    Returns up to 10 {bssid, signal} entries for Unwired Labs Wi-Fi triangulation.
+    """
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        proc = subprocess.run(
+            ["netsh", "wlan", "show", "networks", "mode=bssid"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            return []
+        bssids: List[Dict[str, Any]] = []
+        current_mac = None
+        for line in proc.stdout.splitlines():
+            mac_match = re.search(r"BSSID\s+\d+\s*:\s*([0-9a-fA-F:]{17})", line)
+            if mac_match:
+                current_mac = mac_match.group(1).lower()
+                continue
+            sig_match = re.search(r"Signal\s*:\s*(\d+)%", line)
+            if sig_match and current_mac:
+                pct = max(0, min(100, int(sig_match.group(1))))
+                dbm = int(round((pct / 2.0) - 100))
+                bssids.append({"bssid": current_mac, "signal": dbm})
+                current_mac = None
+                if len(bssids) >= 10:
+                    break
+        return bssids
+    except Exception as exc:
+        logger.debug("Windows Wi-Fi BSSID scan unavailable: %s", exc)
+        return []
+
+
+def _extract_public_ip(request: Request) -> Optional[str]:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    candidates = [p.strip() for p in forwarded.split(",") if p.strip()]
+    if request.client and request.client.host:
+        candidates.append(request.client.host)
+    for raw_ip in candidates:
+        try:
+            ip_obj = ipaddress.ip_address(raw_ip)
+            if not (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved or ip_obj.is_link_local):
+                return str(ip_obj)
+        except ValueError:
+            continue
+    return None
+
+
+@app.post("/api/location/unwired")
+def lookup_unwired_labs_location(request: Request, authorization: Optional[str] = Header(None)):
+    """
+    Desktop Wi-Fi/IP fallback via Unwired Labs LocationAPI.
+    Uses local Windows Wi-Fi BSSIDs when available, or public client IP otherwise.
+    Never fabricates GPS-level accuracy.
+    """
+    require_authenticated_user(authorization, "Unwired Labs location lookup")
+    if not UNWIRED_LABS_API_KEY:
+        return {
+            "success": False,
+            "status": "missing_credentials",
+            "message": "UNWIRED_LABS_API_KEY is not configured on backend."
+        }
+
+    wifi_list = _scan_windows_wifi_bssids()
+    public_ip = _extract_public_ip(request)
+
+    payload: Dict[str, Any] = {
+        "token": UNWIRED_LABS_API_KEY,
+        "address": 1,
+    }
+    if wifi_list:
+        payload["wifi"] = wifi_list
+        source = "unwired_wifi"
+    elif public_ip:
+        payload["ip"] = public_ip
+        source = "unwired_ip"
+    else:
+        return {
+            "success": False,
+            "status": "no_signal_data",
+            "message": "No Wi-Fi BSSIDs or public IP available on this host for Unwired Labs lookup."
+        }
+
+    try:
+        resp = requests.post("https://us1.unwiredlabs.com/v2/process.php", json=payload, timeout=10)
+        data = resp.json() if resp.text else {}
+        if resp.status_code == 200 and data.get("status") == "ok":
+            lat = data.get("lat")
+            lon = data.get("lon")
+            acc = data.get("accuracy")
+            if (
+                isinstance(lat, (int, float))
+                and isinstance(lon, (int, float))
+                and math.isfinite(lat)
+                and math.isfinite(lon)
+                and -90 <= lat <= 90
+                and -180 <= lon <= 180
+            ):
+                return {
+                    "success": True,
+                    "status": "ok",
+                    "latitude": float(lat),
+                    "longitude": float(lon),
+                    "accuracy": float(acc) if isinstance(acc, (int, float)) and math.isfinite(acc) else None,
+                    "address": data.get("address"),
+                    "source": source,
+                    "wifiCount": len(wifi_list),
+                    "balance": data.get("balance"),
+                    "timestamp": int(datetime.now(timezone.utc).timestamp() * 1000),
+                }
+        return {
+            "success": False,
+            "status": "provider_error",
+            "message": data.get("message") or f"Unwired Labs returned HTTP {resp.status_code}",
+            "balance": data.get("balance"),
+        }
+    except Exception as exc:
+        logger.warning("Unwired Labs request failed: %s", exc)
+        return {
+            "success": False,
+            "status": "unreachable",
+            "message": "Unwired Labs service unreachable."
+        }
+
 
 @app.post("/api/ai")
 def secureher_ai_router(req: AIRequest, authorization: Optional[str] = Header(None)):

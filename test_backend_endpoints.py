@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, 'backend')
 from main import (
     app, health_check, send_sos_push_alert, share_journey_update,
-    send_sos_email_alert, send_sos_sms_alert, secureher_ai_router,
+    send_sos_email_alert, send_sos_sms_alert, lookup_unwired_labs_location, secureher_ai_router,
     SOSPushRequest, JourneyShareRequest, SOSEmailRequest, SOSSmsRequest, AIRequest
 )
 from services import twilio_sms_service
@@ -380,6 +380,34 @@ class TestBackendEndpoints(unittest.TestCase):
             self.assertEqual(resp_ok.status_code, 200)
             self.assertEqual(resp_ok.json().get("deliveryStatus"), "DELIVERED")
             mock_fs.collection("users").document("u1").collection("safetyEvents").document("e1").set.assert_called_once()
+
+    def test_unwired_labs_requires_auth(self):
+        """Security test: /api/location/unwired must reject missing auth with 401"""
+        mock_req = MagicMock()
+        mock_req.headers = {}
+        mock_req.client = None
+        with patch("main.FIREBASE_API_KEY", "configured_key"):
+            with self.assertRaises(HTTPException) as ctx:
+                lookup_unwired_labs_location(mock_req, authorization=None)
+            self.assertEqual(ctx.exception.status_code, 401)
+
+    def test_unwired_labs_wifi_lookup_success(self):
+        """Verify /api/location/unwired returns coordinates when Wi-Fi BSSIDs resolve"""
+        mock_req = MagicMock()
+        mock_req.headers = {}
+        mock_req.client = None
+        ok_resp = MagicMock()
+        ok_resp.status_code = 200
+        ok_resp.text = '{"status":"ok","lat":19.076,"lon":72.8777,"accuracy":35,"address":"Mumbai"}'
+        ok_resp.json.return_value = {"status": "ok", "lat": 19.076, "lon": 72.8777, "accuracy": 35, "address": "Mumbai", "balance": 3}
+        with patch("main.verify_firebase_token", return_value={"uid": "user123"}), \
+             patch("main.UNWIRED_LABS_API_KEY", "pk.test_key"), \
+             patch("main._scan_windows_wifi_bssids", return_value=[{"bssid": "aa:bb:cc:dd:ee:ff", "signal": -60}]), \
+             patch("requests.post", return_value=ok_resp):
+            res = lookup_unwired_labs_location(mock_req, authorization="Bearer valid_token")
+            self.assertTrue(res.get("success"))
+            self.assertEqual(res.get("source"), "unwired_wifi")
+            self.assertEqual(res.get("accuracy"), 35.0)
 
 if __name__ == "__main__":
     unittest.main()

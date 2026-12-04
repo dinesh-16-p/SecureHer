@@ -366,3 +366,40 @@ export const shareJourneyProgress = async ({
     };
   }
 };
+
+/**
+ * Optional desktop Wi-Fi/IP fallback via backend Unwired Labs LocationAPI
+ */
+export const fetchUnwiredLabsLocation = async (token) => {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${API_BASE_URL}/api/location/unwired`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+
+    const result = await response.json().catch(() => ({}));
+    return {
+      success: Boolean(response.ok && result.success),
+      ...result
+    };
+  } catch (err) {
+    return {
+      success: false,
+      status: 'unreachable',
+      message: err.message || 'Unwired Labs lookup service unreachable.'
+    };
+  }
+};

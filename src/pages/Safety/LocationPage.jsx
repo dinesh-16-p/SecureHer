@@ -22,6 +22,8 @@ import Card from '../../components/common/Card';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
 import { useSafety } from '../../context/SafetyContext';
+import { useAuth } from '../../context/AuthContext';
+import { fetchUnwiredLabsLocation } from '../../services/api/safetyApi';
 import {
   updateAccuracyCircleOnMap,
   removeAccuracyCircleFromMap,
@@ -41,6 +43,7 @@ const MAP_STYLES = [
 ];
 
 const LocationPage = () => {
+  const { user } = useAuth();
   const {
     currentLocation,
     locationError,
@@ -470,6 +473,36 @@ const LocationPage = () => {
       }
     });
   }, [currentLocation, createMarkerElement, setManualLocation]);
+
+  const [unwiredLoading, setUnwiredLoading] = useState(false);
+  const [unwiredNotice, setUnwiredNotice] = useState(null);
+
+  const handleUnwiredLookup = useCallback(async () => {
+    setUnwiredLoading(true);
+    setUnwiredNotice(null);
+    try {
+      const idToken = user ? await user.getIdToken() : null;
+      const res = await fetchUnwiredLabsLocation(idToken);
+      if (res?.success && Number.isFinite(res.latitude) && Number.isFinite(res.longitude)) {
+        setManualLocation({
+          latitude: res.latitude,
+          longitude: res.longitude,
+          accuracy: res.accuracy ?? 500,
+          address: res.address || null
+        });
+        setCalibrationNotice(`Unwired Labs (${res.source === 'unwired_wifi' ? 'Wi-Fi' : 'IP'}): ±${Math.round(res.accuracy ?? 500)}m${res.address ? ` — ${res.address}` : ''}`);
+        if (mapRef.current) {
+          mapRef.current.flyTo({ center: [res.longitude, res.latitude], zoom: 15, essential: true });
+        }
+      } else {
+        setUnwiredNotice(res?.message || 'Unwired Labs could not resolve a position.');
+      }
+    } catch (err) {
+      setUnwiredNotice(err?.message || 'Unwired Labs lookup failed.');
+    } finally {
+      setUnwiredLoading(false);
+    }
+  }, [user, setManualLocation]);
 
   // ── 9. Manual recenter (fetches fresh validated device GPS before centering) ───
   const handleRecenter = useCallback(async () => {
@@ -1123,6 +1156,14 @@ const LocationPage = () => {
                   {platformMeta.os === 'Windows'
                     ? 'Windows desktop/laptop browsers rely on Windows Location Services (Wi-Fi/network positioning, or an attached GPS if present) because most PCs lack GPS hardware. Ensure Wi-Fi and Windows Location Services are ON, or drag the red pin.'
                     : 'Enable Device Location, Precise Location, and Google Location Accuracy in Android Settings, and move near a window or outdoors before tapping Get Current Location.'}
+                  {platformMeta.os === 'Windows' && (
+                    <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <Button size="sm" variant="outline" onClick={handleUnwiredLookup} disabled={unwiredLoading}>
+                        {unwiredLoading ? 'Querying Unwired Labs...' : 'Try Unwired Labs Wi-Fi Lookup'}
+                      </Button>
+                      {unwiredNotice && <span style={{ fontSize: '0.75rem' }}>{unwiredNotice}</span>}
+                    </div>
+                  )}
                 </div>
               )}
 
