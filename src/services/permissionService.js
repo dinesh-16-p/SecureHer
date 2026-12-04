@@ -195,10 +195,9 @@ export const formatLocationFix = (position, customOptions = {}) => {
 export const requestLocationAccess = async (options = {}) => {
   const {
     enableHighAccuracy = true,
-    timeout = 20000,
+    timeout = 30000,
     maximumAge = 0, // Always prefer a fresh hardware fix for safety operations
-    maxAgeMs = LOCATION_MAX_AGE_MS,
-    targetAccuracy = 25 // Aim for true GPS lock (<=25m) before settling on coarser fix
+    maxAgeMs = LOCATION_MAX_AGE_MS
   } = options;
 
   const startedAt = Date.now();
@@ -298,7 +297,7 @@ export const requestLocationAccess = async (options = {}) => {
     }
   }
 
-  // 2. Web / Mobile Browser Geolocation API path (no premature low-accuracy downgrade)
+  // 2. Web / Mobile Browser Geolocation API path (single getCurrentPosition call, no competing requests)
   const webPerm = await getDetailedLocationPermission();
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -315,147 +314,72 @@ export const requestLocationAccess = async (options = {}) => {
       return;
     }
 
-    let resolved = false;
-    let bestFix = null;
-    let watchId = null;
-    let overallTimerId = null;
-    let refineTimerId = null;
-
-    const cleanup = () => {
-      if (watchId !== null) {
-        try {
-          navigator.geolocation.clearWatch(watchId);
-        } catch (_) {}
-        watchId = null;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const fix = formatLocationFix(position, { maxAgeMs, source: 'gps', provider });
+        if (!fix) {
+          const msg = 'Device returned invalid coordinates.';
+          recordGpsDiagnostic({
+            provider,
+            platform,
+            requestedMode,
+            permissionStatus: webPerm.state,
+            durationMs: Date.now() - startedAt,
+            error: msg
+          });
+          reject(new Error(msg));
+          return;
+        }
+        recordGpsDiagnostic({
+          provider: fix.provider || provider,
+          platform,
+          requestedMode,
+          permissionStatus: 'granted',
+          isApproximateOnly: false,
+          durationMs: Date.now() - startedAt,
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          accuracy: fix.accuracy,
+          timestamp: fix.timestamp,
+          isFresh: fix.isFresh,
+          isStale: fix.isStale,
+          error: null
+        });
+        resolve(fix);
+      },
+      (error) => {
+        let message = 'Unable to retrieve location.';
+        switch (error?.code) {
+          case 1: // PERMISSION_DENIED
+            message = 'Location permission was denied. Enable Location and Precise Location in your browser site settings.';
+            break;
+          case 2: // POSITION_UNAVAILABLE
+            message = 'Location information is currently unavailable. Check that device GPS / Location Services are enabled.';
+            break;
+          case 3: // TIMEOUT
+            message = 'Location request timed out after 30s while waiting for a fresh GPS fix. Please retry.';
+            break;
+          default:
+            message = error?.message || message;
+        }
+        recordGpsDiagnostic({
+          provider,
+          platform,
+          requestedMode,
+          permissionStatus: error?.code === 1 ? 'denied' : webPerm.state,
+          durationMs: Date.now() - startedAt,
+          error: message
+        });
+        const customErr = new Error(message);
+        customErr.code = error?.code;
+        reject(customErr);
+      },
+      {
+        enableHighAccuracy: Boolean(enableHighAccuracy),
+        maximumAge: 0,
+        timeout
       }
-      if (overallTimerId !== null) {
-        clearTimeout(overallTimerId);
-        overallTimerId = null;
-      }
-      if (refineTimerId !== null) {
-        clearTimeout(refineTimerId);
-        refineTimerId = null;
-      }
-    };
-
-    const finish = (fix) => {
-      if (resolved) return;
-      resolved = true;
-      cleanup();
-      recordGpsDiagnostic({
-        provider: fix.provider || provider,
-        platform,
-        requestedMode,
-        permissionStatus: webPerm.state,
-        isApproximateOnly: false,
-        durationMs: Date.now() - startedAt,
-        latitude: fix.latitude,
-        longitude: fix.longitude,
-        accuracy: fix.accuracy,
-        timestamp: fix.timestamp,
-        isFresh: fix.isFresh,
-        isStale: fix.isStale,
-        error: null
-      });
-      resolve(fix);
-    };
-
-    const fail = (error) => {
-      if (resolved) return;
-      if (bestFix) {
-        finish(bestFix);
-        return;
-      }
-      resolved = true;
-      cleanup();
-      let message = 'Unable to retrieve location.';
-      switch (error?.code) {
-        case 1: // PERMISSION_DENIED
-          message = 'Location permission was denied. Please allow location access in your browser settings.';
-          break;
-        case 2: // POSITION_UNAVAILABLE
-          message = 'Location information is currently unavailable. Check that GPS / OS Location Services are enabled.';
-          break;
-        case 3: // TIMEOUT
-          message = 'Location request timed out while waiting for a fresh GPS fix. Please try again.';
-          break;
-        default:
-          message = error?.message || message;
-      }
-      recordGpsDiagnostic({
-        provider,
-        platform,
-        requestedMode,
-        permissionStatus: error?.code === 1 ? 'denied' : webPerm.state,
-        durationMs: Date.now() - startedAt,
-        error: message
-      });
-      const customErr = new Error(message);
-      customErr.code = error?.code;
-      reject(customErr);
-    };
-
-    overallTimerId = setTimeout(() => {
-      if (bestFix) {
-        finish(bestFix);
-      } else {
-        fail({ code: 3 });
-      }
-    }, timeout);
-
-    try {
-      watchId = navigator.geolocation.watchPosition(
-        (position) => {
-          const fix = formatLocationFix(position, { maxAgeMs, source: 'gps', provider });
-          if (!fix) return;
-
-          if (
-            !bestFix ||
-            (fix.accuracy != null && (bestFix.accuracy == null || fix.accuracy < bestFix.accuracy)) ||
-            (fix.timestamp > bestFix.timestamp && fix.accuracy != null && bestFix.accuracy != null && fix.accuracy <= bestFix.accuracy)
-          ) {
-            bestFix = fix;
-          }
-
-          if (fix.accuracy != null && fix.accuracy <= targetAccuracy) {
-            finish(fix);
-          } else if (bestFix && refineTimerId === null) {
-            const refineDelayMs = fix.accuracy != null && fix.accuracy <= 100 ? 3000 : 5000;
-            refineTimerId = setTimeout(() => {
-              if (!resolved && bestFix) finish(bestFix);
-            }, refineDelayMs);
-          }
-        },
-        (err) => {
-          if (err.code === 1) {
-            fail(err);
-          } else if (bestFix) {
-            finish(bestFix);
-          } else {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                const fix = formatLocationFix(pos, { maxAgeMs, source: 'gps', provider });
-                if (fix) finish(fix);
-                else fail({ code: 2, message: 'Invalid coordinates returned.' });
-              },
-              (fallbackErr) => fail(fallbackErr),
-              { enableHighAccuracy, timeout: Math.min(timeout, 8000), maximumAge: 0 }
-            );
-          }
-        },
-        { enableHighAccuracy, timeout, maximumAge: 0 }
-      );
-    } catch (_) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const fix = formatLocationFix(pos, { maxAgeMs, source: 'gps', provider });
-          if (fix) finish(fix);
-          else fail({ code: 2, message: 'Invalid coordinates returned.' });
-        },
-        (err) => fail(err),
-        { enableHighAccuracy, timeout, maximumAge: 0 }
-      );
-    }
+    );
   });
 };
 

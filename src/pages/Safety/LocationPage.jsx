@@ -85,11 +85,22 @@ const LocationPage = () => {
   const [tapToPinActive, setTapToPinActive] = useState(false);
   const [calibrationNotice, setCalibrationNotice] = useState(null);
 
-  // ── 1. Start location watch on mount ────────────────────────────────────────
+  // ── 1. Sequential location acquisition on mount (no competing simultaneous requests) ──
   useEffect(() => {
-    getCurrentPosition();
-    const stop = startWatchingLocation();
-    return () => { if (stop) stop(); };
+    let active = true;
+    let stopWatch = null;
+
+    (async () => {
+      await getCurrentPosition({ forceFresh: true, ignoreCalibrated: true, timeout: 30000 });
+      if (active) {
+        stopWatch = startWatchingLocation();
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (stopWatch) stopWatch();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 2. Create map ONCE ──────────────────────────────────────────────────────
@@ -351,7 +362,7 @@ const LocationPage = () => {
 
   // ── 9. Manual recenter (fetches fresh validated device GPS before centering) ───
   const handleRecenter = useCallback(async () => {
-    const fresh = await getCurrentPosition({ forceFresh: true, ignoreCalibrated: true, timeout: 20000 });
+    const fresh = await getCurrentPosition({ forceFresh: true, ignoreCalibrated: true, timeout: 30000 });
     const target = fresh || currentLocation;
     if (getGpsDiagnosticsLog) {
       setDiagLog(getGpsDiagnosticsLog());
@@ -419,6 +430,46 @@ const LocationPage = () => {
           Precision GPS tracking, draggable pin calibration, and emergency coordinate sharing.
         </p>
       </div>
+
+      {/* Browser / Device Location Permission & Precise GPS Guide */}
+      {(permissions?.location === 'prompt' || permissions?.location === 'denied') && !currentLocation?.isCalibrated && (
+        <div style={{
+          marginBottom: '1.25rem',
+          padding: '0.9rem 1.25rem',
+          background: permissions?.location === 'denied' ? 'rgba(217, 45, 58, 0.08)' : 'rgba(139, 92, 246, 0.08)',
+          borderRadius: '10px',
+          border: `1px solid ${permissions?.location === 'denied' ? 'rgba(217, 45, 58, 0.3)' : 'rgba(139, 92, 246, 0.3)'}`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem'
+        }}>
+          <div style={{ flex: 1, minWidth: '240px', fontSize: '0.86rem', color: permissions?.location === 'denied' ? 'var(--color-emergency)' : 'var(--color-primary)', fontWeight: 600 }}>
+            {permissions?.location === 'denied' ? (
+              <>
+                <strong>Location Permission Blocked:</strong> SecureHer needs your precise device location for accurate map tracking and emergency SOS alerts.
+                <div style={{ fontSize: '0.78rem', marginTop: '0.35rem', color: 'var(--color-text-muted)', fontWeight: 500 }}>
+                  <strong>Android Chrome:</strong> Tap the lock/tune icon in the address bar → <em>Permissions</em> → <em>Location</em> → <em>Allow</em> (and ensure <em>Precise</em> is enabled in Android Settings → Apps → Chrome → Permissions → Location).
+                </div>
+              </>
+            ) : (
+              <>
+                <strong>Allow Location Access:</strong> SecureHer uses your device GPS to show your real position on the map and include accurate coordinates in SOS alerts.
+              </>
+            )}
+          </div>
+          <Button
+            size="sm"
+            variant={permissions?.location === 'denied' ? 'emergency' : 'primary'}
+            icon={Navigation}
+            onClick={handleRecenter}
+            disabled={isLocating}
+          >
+            {isLocating ? 'Locating...' : 'Get My Current Location'}
+          </Button>
+        </div>
+      )}
 
       {/* Accuracy Calibration Banner (when device reports coarse Wi-Fi/IP location) */}
       {isApproximate && (
@@ -802,7 +853,7 @@ const LocationPage = () => {
                   onClick={handleRecenter}
                   disabled={isLocating}
                 >
-                  {isLocating ? 'Locating...' : 'Recenter'}
+                  {isLocating ? 'Locating...' : 'Get My Current Location'}
                 </Button>
                 <Button
                   variant={sharing ? 'emergency' : 'secondary'}
@@ -899,11 +950,32 @@ const LocationPage = () => {
                   warn: false
                 },
                 {
-                  label: 'Freshness',
-                  value: currentLocation
-                    ? (currentLocation.isCalibrated ? 'Calibrated & Locked' : isStaleFix ? 'Stale (Last-Known)' : 'Live / Fresh')
-                    : '—',
-                  warn: isStaleFix && !currentLocation?.isCalibrated
+                  label: 'Permission',
+                  value: permissions?.location === 'granted'
+                    ? 'Granted (Precise)'
+                    : permissions?.location === 'coarse-only'
+                    ? 'Approximate Only'
+                    : permissions?.location === 'denied'
+                    ? 'Denied / Blocked'
+                    : permissions?.location === 'prompt'
+                    ? 'Prompt Required'
+                    : (permissions?.location || 'Unknown'),
+                  warn: permissions?.location === 'denied' || permissions?.location === 'coarse-only'
+                },
+                {
+                  label: 'Status',
+                  value: isLocating
+                    ? 'Locating...'
+                    : !currentLocation
+                    ? 'Unavailable'
+                    : currentLocation.isCalibrated
+                    ? 'Calibrated & Locked'
+                    : isStaleFix
+                    ? 'Last known (Stale)'
+                    : currentLocation.isApproximateOnly || accuracyLevel === 'poor'
+                    ? 'Approximate'
+                    : 'Fresh',
+                  warn: !currentLocation || isStaleFix || currentLocation?.isApproximateOnly
                 },
                 { label: 'Last Fix',  value: currentLocation?.timestamp ? formatTimestamp(currentLocation.timestamp) : '—' },
               ].map(row => (

@@ -171,7 +171,7 @@ export const SafetyProvider = ({ children }) => {
 
   // Manual trigger to request / refresh location (always requests fresh GPS, prevents race conditions)
   const getCurrentPosition = useCallback(async (options = {}) => {
-    const { forceFresh = true, timeout = 20000, maxAgeMs = LOCATION_MAX_AGE_MS, ignoreCalibrated = true } = options;
+    const { forceFresh = true, timeout = 30000, maxAgeMs = LOCATION_MAX_AGE_MS, ignoreCalibrated = true } = options;
 
     if (!ignoreCalibrated && currentLocationRef.current?.isCalibrated) {
       return currentLocationRef.current;
@@ -343,7 +343,7 @@ export const SafetyProvider = ({ children }) => {
         (err) => {
           setLocationError(err.message || 'Location watch error');
         },
-        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }
       );
       watchIdRef.current = wid;
     }
