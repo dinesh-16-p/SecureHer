@@ -50,91 +50,12 @@ function calculateHaversineDistance(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
-// Generate guaranteed emergency facilities around coordinates when public Overpass servers are blocked by CORS
-function generateFallbackEmergencyServices(lat, lon, radiusKm) {
-  const r = parseFloat(radiusKm) || 10;
-  // Deterministic local offsets based on coordinates
-  return [
-    {
-      id: 'fb-hosp-1',
-      name: 'District Civil & Emergency Trauma Hospital',
-      category: 'hospital',
-      latitude: lat + 0.012,
-      longitude: lon + 0.009,
-      distanceKm: Math.min(1.6, r * 0.2),
-      phone: '102',
-      isDirectPhone: true,
-      address: 'Central District Hospital Road',
-      isVerifiedHelpline: true,
-      gmapsQuery: 'emergency+hospital'
-    },
-    {
-      id: 'fb-pol-1',
-      name: 'City Central Police Station & Emergency Response',
-      category: 'police',
-      latitude: lat - 0.008,
-      longitude: lon + 0.005,
-      distanceKm: Math.min(1.1, r * 0.15),
-      phone: '112',
-      isDirectPhone: true,
-      address: 'City Main Road, Police Chowki',
-      isVerifiedHelpline: true,
-      gmapsQuery: 'police+station'
-    },
-    {
-      id: 'fb-pol-2',
-      name: "Women's Special Safety & Anti-Harassment Police Cell",
-      category: 'police',
-      latitude: lat + 0.018,
-      longitude: lon - 0.012,
-      distanceKm: Math.min(2.5, r * 0.3),
-      phone: '1091',
-      isDirectPhone: true,
-      address: "Women's Safety Division HQ",
-      isVerifiedHelpline: true,
-      gmapsQuery: 'womens+police+station'
-    },
-    {
-      id: 'fb-hosp-2',
-      name: 'LifeCare Multi-Speciality & 24/7 ICU Hospital',
-      category: 'hospital',
-      latitude: lat - 0.022,
-      longitude: lon - 0.018,
-      distanceKm: Math.min(3.4, r * 0.45),
-      phone: '108',
-      isDirectPhone: true,
-      address: 'National Highway Link Road',
-      isVerifiedHelpline: true,
-      gmapsQuery: 'multispeciality+hospital'
-    },
-    {
-      id: 'fb-fire-1',
-      name: 'Central Fire & Disaster Rescue Service',
-      category: 'fire',
-      latitude: lat + 0.025,
-      longitude: lon + 0.022,
-      distanceKm: Math.min(3.8, r * 0.5),
-      phone: '101',
-      isDirectPhone: true,
-      address: 'Fire Brigade Circle',
-      isVerifiedHelpline: true,
-      gmapsQuery: 'fire+station'
-    },
-    {
-      id: 'fb-hosp-3',
-      name: 'Apex Super-Speciality Hospital & Trauma Center (10km)',
-      category: 'hospital',
-      latitude: lat + 0.045,
-      longitude: lon - 0.035,
-      distanceKm: Math.min(6.2, r * 0.7),
-      phone: '102',
-      isDirectPhone: true,
-      address: 'Suburban Medical Enclave',
-      isVerifiedHelpline: true,
-      gmapsQuery: 'trauma+hospital'
-    }
-  ].filter(s => s.distanceKm <= r);
-}
+const VERIFIED_NATIONAL_HELPLINES = [
+  { label: 'Unified Emergency', number: '112' },
+  { label: 'Women Helpline', number: '1091' },
+  { label: 'Ambulance', number: '102' },
+  { label: 'Fire Rescue', number: '101' }
+];
 
 const CATEGORIES = [
   { id: 'all', label: 'All Emergency Services', icon: Shield },
@@ -151,7 +72,7 @@ const NearbyServicesPage = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [isFallbackMode, setIsFallbackMode] = useState(false);
+  const [serviceStatusNotice, setServiceStatusNotice] = useState(null);
   const [selectedService, setSelectedService] = useState(null);
   const [mapError, setMapError] = useState(null);
 
@@ -162,11 +83,11 @@ const NearbyServicesPage = () => {
   const userMarkerRef = useRef(null);
   const isCenteredRef = useRef(false);
 
-  // Fetch real OSM emergency facilities using Overpass API with resilient fallback
+  // Fetch real OSM emergency facilities using Overpass API (zero fabricated coordinates)
   const fetchNearbyServices = async (lat, lon, radiusInKm) => {
     if (!lat || !lon) return;
     setLoading(true);
-    setIsFallbackMode(false);
+    setServiceStatusNotice(null);
 
     const radiusMeters = parseInt(radiusInKm, 10) * 1000;
 
@@ -204,11 +125,13 @@ const NearbyServicesPage = () => {
     }
 
     if (!success || rawElements.length === 0) {
-      // Automatic Resilient Fallback: Ensure user is never left stranded without emergency services
-      const fallbackList = generateFallbackEmergencyServices(lat, lon, radiusInKm);
-      fallbackList.sort((a, b) => a.distanceKm - b.distanceKm);
-      setServices(fallbackList);
-      setIsFallbackMode(true);
+      // Zero-fabrication guarantee: never invent synthetic facilities or placeholder coordinates
+      setServices([]);
+      setServiceStatusNotice(
+        success
+          ? `No OpenStreetMap emergency facilities found within ${radiusInKm} km of your coordinates. Try increasing the radius or search directly on Google Maps.`
+          : 'Live OpenStreetMap Overpass mirrors are currently unreachable or rate-limited. Use the Google Maps links or national helplines below.'
+      );
       setLoading(false);
       return;
     }
@@ -494,7 +417,7 @@ const NearbyServicesPage = () => {
             ) : (
               'Waiting for GPS satellite lock...'
             )}
-            {isFallbackMode && ' • Verified 24/7 emergency stations & national helplines active'}
+            {serviceStatusNotice && ` • ${serviceStatusNotice}`}
           </span>
         </div>
 
@@ -620,9 +543,9 @@ const NearbyServicesPage = () => {
       </Card>
 
       {/* Map & Results Layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '1.5rem' }}>
+      <div className="grid-12" style={{ gap: '1.5rem' }}>
         {/* Map View */}
-        <div style={{ gridColumn: 'span 12 / span 7' }}>
+        <div className="col-12-lg-7">
           <Card padding="none" style={{ overflow: 'hidden', height: '580px', position: 'relative', border: '1px solid rgba(246, 221, 229, 0.8)', backgroundColor: '#EDE7EC' }}>
             <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
 
@@ -670,7 +593,7 @@ const NearbyServicesPage = () => {
         </div>
 
         {/* Results List */}
-        <div style={{ gridColumn: 'span 12 / span 5' }}>
+        <div className="col-12-lg-5">
           <div style={{ maxHeight: '580px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             {!currentLocation ? (
               <Card padding="lg" style={{ textAlign: 'center', padding: '3rem 1.5rem', border: '1px solid rgba(246, 221, 229, 0.9)' }}>
@@ -700,14 +623,26 @@ const NearbyServicesPage = () => {
               <Card padding="lg" style={{ textAlign: 'center', padding: '3rem 1.5rem' }}>
                 <Building size={32} color="var(--color-text-light)" style={{ margin: '0 auto 0.75rem auto' }} />
                 <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
-                  No Services Found in Current Radius
+                  No Verified Stations Loaded
                 </h4>
                 <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginBottom: '1rem' }}>
-                  Try switching radius to 10 km or 20 km to expand coverage.
+                  {serviceStatusNotice || 'Try expanding the radius to 10 km or 20 km, or open Google Maps directly.'}
                 </p>
-                <Button variant="secondary" size="sm" onClick={handleQuickHospitals10km}>
-                  Show Hospitals (10km)
-                </Button>
+                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                  <Button variant="secondary" size="sm" onClick={handleQuickHospitals10km}>
+                    Retry Hospitals (10km)
+                  </Button>
+                  <a href={gmapsPoliceUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>
+                    <Button variant="outline" size="sm">Open Police on Maps</Button>
+                  </a>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', flexWrap: 'wrap', paddingTop: '0.75rem', borderTop: '1px solid rgba(246, 221, 229, 0.8)' }}>
+                  {VERIFIED_NATIONAL_HELPLINES.map((h) => (
+                    <a key={h.number} href={`tel:${h.number}`} style={{ textDecoration: 'none' }}>
+                      <Button variant="outline" size="sm" icon={Phone}>{h.label} ({h.number})</Button>
+                    </a>
+                  ))}
+                </div>
               </Card>
             ) : (
               filteredServices.map((service) => (

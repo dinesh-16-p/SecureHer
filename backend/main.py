@@ -186,6 +186,23 @@ def health_check():
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
+# Require Firebase Auth ID token whenever FIREBASE_API_KEY is configured, or reject invalid tokens anytime
+def require_authenticated_user(authorization: Optional[str], action_label: str = "this endpoint"):
+    if authorization:
+        auth_user = verify_firebase_token(authorization)
+        if not auth_user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired Firebase authentication token."
+            )
+        return auth_user
+    if FIREBASE_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Authentication token required for {action_label}."
+        )
+    return None
+
 @app.post("/api/sos/push")
 def send_sos_push_alert(req: SOSPushRequest, authorization: Optional[str] = Header(None)):
     """
@@ -195,19 +212,7 @@ def send_sos_push_alert(req: SOSPushRequest, authorization: Optional[str] = Head
     logger.info("Received SOS push alert dispatch request")
 
     # 1. Authenticate user token
-    auth_user = None
-    if authorization:
-        auth_user = verify_firebase_token(authorization)
-        if not auth_user:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired Firebase authentication token."
-            )
-    elif FIREBASE_API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token required for emergency SOS push dispatch."
-        )
+    auth_user = require_authenticated_user(authorization, "emergency SOS push dispatch")
 
     sender_uid = auth_user.get("uid") if auth_user else None
     user_name = auth_user.get("displayName") if auth_user and auth_user.get("displayName") else (req.userName or "SecureHer User")
@@ -367,6 +372,7 @@ def send_sos_push_alert(req: SOSPushRequest, authorization: Optional[str] = Head
 
 @app.post("/api/sos/email")
 @app.post("/api/sos/send-alert")
+@app.post("/api/sos")
 def send_sos_email_alert(req: SOSEmailRequest, authorization: Optional[str] = Header(None)):
     """
     Dispatches real emergency SOS email to the user's configured emergency contact(s) via Brevo API.
@@ -374,14 +380,7 @@ def send_sos_email_alert(req: SOSEmailRequest, authorization: Optional[str] = He
     logger.info("Received SOS email alert dispatch request")
 
     # 1. Authenticate user token
-    auth_user = None
-    if authorization:
-        auth_user = verify_firebase_token(authorization)
-        if not auth_user and FIREBASE_API_KEY:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired Firebase authentication token."
-            )
+    auth_user = require_authenticated_user(authorization, "emergency SOS email dispatch")
 
     user_name = auth_user.get("displayName") if auth_user and auth_user.get("displayName") else (req.userName or "SecureHer User")
 
@@ -529,11 +528,12 @@ def send_sos_email_alert(req: SOSEmailRequest, authorization: Optional[str] = He
                 "success": True,
                 "emailStatus": "sent",
                 "providerStatus": "accepted",
+                "deliveryConfirmed": False,
                 "messageId": message_id,
                 "locationStatus": location_status,
                 "recipients": recipient_emails,
                 "recipient": recipient_emails[0],
-                "message": f"Emergency alert email successfully sent to {recipient_display}.",
+                "message": f"Emergency alert email accepted by Brevo relay for {recipient_display} (Message ID: {message_id}).",
                 "timestamp": datetime.now(timezone.utc).isoformat()
             }
         else:
@@ -569,7 +569,7 @@ def share_journey_update(req: JourneyShareRequest, authorization: Optional[str] 
     """
     logger.info("Received Journey share request")
 
-    auth_user = verify_firebase_token(authorization)
+    auth_user = require_authenticated_user(authorization, "journey progress sharing")
     user_name = auth_user.get("displayName") if auth_user and auth_user.get("displayName") else (req.userName or "SecureHer User")
 
     recipient_email = (req.recipientEmail or "").strip()
@@ -681,8 +681,10 @@ def share_journey_update(req: JourneyShareRequest, authorization: Optional[str] 
             return {
                 "success": True,
                 "emailStatus": "sent",
+                "providerStatus": "accepted",
+                "deliveryConfirmed": False,
                 "messageId": resp_data.get("messageId", "ok"),
-                "message": f"Journey progress shared with {recipient_email}."
+                "message": f"Journey update accepted by Brevo relay for {recipient_email}."
             }
         else:
             return {
@@ -704,6 +706,7 @@ def secureher_ai_router(req: AIRequest, authorization: Optional[str] = Header(No
     1. Controlled Safety Layer: Checks prompt against deterministic security, journey, evidence, and emergency procedures.
     2. Gemini Fallback: Routes open-ended women's safety queries to Gemini API securely on backend.
     """
+    require_authenticated_user(authorization, "AI assistant queries")
     prompt_lower = (req.prompt or "").lower().strip()
     if not prompt_lower:
         raise HTTPException(status_code=400, detail="Prompt query is required.")

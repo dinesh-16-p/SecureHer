@@ -587,9 +587,9 @@ const LocationPage = () => {
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '1.5rem' }}>
+      <div className="grid-12" style={{ gap: '1.5rem' }}>
         {/* Map Column */}
-        <div style={{ gridColumn: 'span 12 / span 8' }}>
+        <div className="col-12-lg-8">
           <Card padding="none" style={{ overflow: 'hidden', height: '540px', display: 'flex', flexDirection: 'column' }}>
 
             {/* Map Container */}
@@ -851,7 +851,7 @@ const LocationPage = () => {
         </div>
 
         {/* Side Panel */}
-        <div style={{ gridColumn: 'span 12 / span 4' }}>
+        <div className="col-12-lg-4">
           {/* GPS Status Card */}
           <Card padding="lg" style={{ marginBottom: '1.5rem' }}>
             <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '1rem' }}>

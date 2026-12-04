@@ -4,7 +4,9 @@
  * (Controlled SecureHer logic + Gemini API fallback)
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+import { auth } from '../firebase/firebase';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://secure-her-pi.vercel.app';
 
 export const queryAI = async (prompt, userContext = {}) => {
   if (!prompt || !prompt.trim()) {
@@ -15,12 +17,25 @@ export const queryAI = async (prompt, userContext = {}) => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    };
+
+    if (auth?.currentUser && typeof auth.currentUser.getIdToken === 'function') {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+      } catch (tokErr) {
+        console.warn('AI token retrieval note:', tokErr.message);
+      }
+    }
+
     const response = await fetch(`${API_BASE_URL}/api/ai`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
+      headers,
       body: JSON.stringify({ prompt, userContext }),
       signal: controller.signal
     });
@@ -51,10 +66,10 @@ const getClientControlledFallback = (prompt, userContext) => {
     };
   }
 
-  if (p.includes('period') || p.includes('cycle') || p.includes('ovulation')) {
+  if (p.includes('journey') || p.includes('trip') || p.includes('travel')) {
     return {
       source: 'client_fallback',
-      reply: '🌸 **Cycle Support:** Go to **Health → Period Tracker** to log your period start date and calculate your dynamic cycle phase and ovulation window.'
+      reply: '🚗 **Trusted Journey:** Go to **Safety → Trusted Journey** to log your trip, expected arrival ETA, and share live GPS progress with trusted contacts.'
     };
   }
 
@@ -67,6 +82,6 @@ const getClientControlledFallback = (prompt, userContext) => {
 
   return {
     source: 'client_fallback',
-    reply: 'I am your SecureHer Safety & Health Assistant. For immediate emergencies, use **Emergency SOS** or dial **112**. Navigate to Safety, Health, or Community using the menu.'
+    reply: 'I am your SecureHer Safety Assistant. For immediate emergencies, use **Emergency SOS** or dial **112**. Navigate to Safety Tools, Community, or Profile using the menu.'
   };
 };

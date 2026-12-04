@@ -225,9 +225,9 @@ const FakeCallPage = () => {
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '1.5rem', marginBottom: '2.5rem' }}>
+          <div className="grid-12" style={{ gap: '1.5rem', marginBottom: '2.5rem' }}>
             {/* Setup Form */}
-            <div style={{ gridColumn: 'span 12 / span 7' }}>
+            <div className="col-12-lg-7">
               <Card padding="lg">
                 <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '1.25rem' }}>
                   1. Choose Caller Identity
@@ -364,7 +364,7 @@ const FakeCallPage = () => {
             </div>
 
             {/* Escape Mode Quick Shortcuts */}
-            <div style={{ gridColumn: 'span 12 / span 5' }}>
+            <div className="col-12-lg-5">
               <Card padding="lg" style={{ height: '100%' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
                   <Shield size={22} color="var(--color-primary)" />

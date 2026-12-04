@@ -242,9 +242,9 @@ const EvidenceCameraPage = () => {
         </p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '1.5rem' }}>
+      <div className="grid-12" style={{ gap: '1.5rem' }}>
         {/* Camera Viewport */}
-        <div style={{ gridColumn: 'span 12 / span 8' }}>
+        <div className="col-12-lg-8">
           <Card padding="none" style={{ overflow: 'hidden', backgroundColor: '#1A1017' }}>
             <div style={{ position: 'relative', width: '100%', minHeight: '420px', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#000000' }}>
               {cameraActive ? (
@@ -386,7 +386,7 @@ const EvidenceCameraPage = () => {
         </div>
 
         {/* Side Panel */}
-        <div style={{ gridColumn: 'span 12 / span 4' }}>
+        <div className="col-12-lg-4">
           <Card padding="lg" style={{ marginBottom: '1.5rem' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '1rem' }}>
               Evidence Security

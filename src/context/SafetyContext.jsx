@@ -334,8 +334,15 @@ export const SafetyProvider = ({ children }) => {
         eventCreated: false,
         smsDispatched: false,
         smsStatus: 'dispatching',
+        smsRecipient: null,
+        smsPlatform: null,
+        smsFallbackUri: null,
+        emailDispatched: false,
+        emailStatus: 'dispatching',
+        emailRecipients: [],
         pushDispatched: false,
         pushStatus: 'dispatching',
+        pushSentCount: 0,
         recipients: validPhoneContacts.map((c) => c.phone),
         backendAvailable: null,
         message: 'SOS Initiated. Dispatching emergency alert...',
@@ -392,6 +399,7 @@ export const SafetyProvider = ({ children }) => {
       }
 
       // 3. Log Safety Event in Firestore under users/{uid}/safetyEvents
+      const userName = userProfile?.fullName || user?.displayName || 'SecureHer User';
       let createdEventId = null;
       const primaryPhone = primaryEmergencyContact?.phone || null;
       const primaryName = primaryEmergencyContact?.name || null;
@@ -447,8 +455,6 @@ export const SafetyProvider = ({ children }) => {
           console.warn('Failed to log safety event to Firestore:', eventErr);
         }
       }
-
-      const userName = userProfile?.fullName || user?.displayName || 'SecureHer User';
 
       // 4. Channel 1: Native Android Direct SMS Dispatch (with Web/PWA transparent fallback)
       let smsResult = {

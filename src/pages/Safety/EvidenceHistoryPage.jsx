@@ -271,7 +271,7 @@ const EvidenceHistoryPage = () => {
           </Link>
         </Card>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '1.5rem' }}>
           {items.map((item) => {
             const verification = verifications[item.id];
             const isVerifying = verifyingId === item.id;

@@ -507,17 +507,17 @@ const JourneyPage = () => {
       if (deliveredCount > 0 && failedList.length === 0) {
         setShareMessage({
           type: 'success',
-          text: `Trip update email confirmed and delivered to ${deliveredCount} contact(s).`
+          text: `Trip update email accepted by relay for ${deliveredCount} contact(s). Final inbox delivery depends on recipient mail server.`
         });
       } else if (deliveredCount > 0 && failedList.length > 0) {
         setShareMessage({
           type: 'warning',
-          text: `Delivered to ${deliveredCount} contact(s). Delivery failed for: ${failedList.join(', ')}`
+          text: `Accepted by relay for ${deliveredCount} contact(s). Failed for: ${failedList.join(', ')}`
         });
       } else {
         setShareMessage({
           type: 'error',
-          text: `Email delivery failed for all contacts. ${failedList.join('; ') || 'Backend unreachable.'}`
+          text: `Email relay request failed for all contacts. ${failedList.join('; ') || 'Backend unreachable.'}`
         });
       }
     } catch (err) {
@@ -806,8 +806,8 @@ const JourneyPage = () => {
       )}
 
       {/* Live Map Section */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '1.5rem', marginBottom: '2.5rem' }}>
-        <div style={{ gridColumn: 'span 12 / span 8' }}>
+      <div className="grid-12" style={{ gap: '1.5rem', marginBottom: '2.5rem' }}>
+        <div className="col-12-lg-8">
           <Card padding="none" style={{ overflow: 'hidden', height: '420px', position: 'relative' }}>
             <div ref={mapContainerRef} style={{ width: '100%', height: '100%', backgroundColor: '#EDE7EC' }} />
 
@@ -854,7 +854,7 @@ const JourneyPage = () => {
           </Card>
         </div>
 
-        <div style={{ gridColumn: 'span 12 / span 4' }}>
+        <div className="col-12-lg-4">
           <Card padding="lg" style={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
             <div>
               <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '0.75rem' }}>
@@ -906,7 +906,7 @@ const JourneyPage = () => {
           </p>
         </Card>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '1rem' }}>
           {journeys.map((j) => (
             <Card key={j.id} padding="md" hoverEffect={true}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>

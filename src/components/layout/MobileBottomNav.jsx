@@ -34,7 +34,9 @@ const MobileBottomNav = () => {
     >
       {items.map((item) => {
         const Icon = item.icon;
-        const active = location.pathname === item.path || (item.path !== '/dashboard' && location.pathname.startsWith(item.path));
+        const active = item.path === '/dashboard' || item.path === '/safety'
+          ? location.pathname === item.path
+          : location.pathname.startsWith(item.path);
 
         if (item.isSos) {
           return (

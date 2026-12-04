@@ -404,10 +404,10 @@ const SOSPage = () => {
                 {sosStatus.emailDispatched ? (
                   <div style={{ textAlign: 'right' }}>
                     <span style={{ color: '#2E7D32', fontWeight: 700 }}>
-                      Dispatched via Brevo ✓
+                      Accepted by Email Relay ✓
                     </span>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                      To: {sosStatus.emailRecipients?.join(', ') || 'Emergency Contact'}
+                      Queued for: {sosStatus.emailRecipients?.join(', ') || 'Emergency Contact'} (inbox delivery managed by mail relay)
                     </div>
                   </div>
                 ) : sosStatus.emailStatus === 'dispatching' ? (

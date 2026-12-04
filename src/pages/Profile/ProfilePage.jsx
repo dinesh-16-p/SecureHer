@@ -220,12 +220,12 @@ const ProfilePage = () => {
               />
             </div>
             <InputRow
-              label="Email Address"
+              label="Email Address (Managed by Auth)"
               value={form.email}
-              onChange={e => handleFieldChange('email', e.target.value)}
+              onChange={() => {}}
               icon={Mail}
               type="email"
-              editMode={editMode}
+              editMode={false}
               placeholder="user@example.com"
             />
             <InputRow

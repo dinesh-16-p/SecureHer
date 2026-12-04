@@ -100,14 +100,13 @@ const SafetySection = () => {
           }}
         >
           <div
+            className="grid-12"
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(12, 1fr)',
               gap: '2rem',
               alignItems: 'center'
             }}
           >
-            <div style={{ gridColumn: 'span 12 / span 7' }} className="sos-banner-left">
+            <div className="col-12-lg-7">
               <Badge variant="emergency" icon={AlertTriangle}>
                 Core Emergency Feature
               </Badge>
@@ -128,8 +127,8 @@ const SafetySection = () => {
 
             {/* Simulated SOS Button Preview */}
             <div
-              style={{ gridColumn: 'span 12 / span 5', textAlign: 'center' }}
-              className="sos-banner-right"
+              className="col-12-lg-5"
+              style={{ textAlign: 'center' }}
             >
               <div
                 style={{
@@ -166,7 +165,7 @@ const SafetySection = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
             gap: '2rem'
           }}
         >

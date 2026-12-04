@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Shield, Menu, X, Heart, Users, Sparkles, LogIn, UserPlus } from 'lucide-react';
+import { Shield, Menu, X, Heart, Users, Sparkles, LogIn, UserPlus, LayoutDashboard, LogOut } from 'lucide-react';
 import Button from '../common/Button';
+import { useAuth } from '../../context/AuthContext';
 
 const Navbar = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -130,16 +132,31 @@ const Navbar = () => {
           }}
           className="desktop-auth"
         >
-          <Link to="/login">
-            <Button variant="ghost" size="sm" icon={LogIn}>
-              Login
-            </Button>
-          </Link>
-          <Link to="/signup">
-            <Button variant="primary" size="sm" icon={UserPlus}>
-              Sign Up
-            </Button>
-          </Link>
+          {user ? (
+            <>
+              <Link to="/dashboard">
+                <Button variant="primary" size="sm" icon={LayoutDashboard}>
+                  Dashboard
+                </Button>
+              </Link>
+              <Button variant="ghost" size="sm" icon={LogOut} onClick={logout}>
+                Sign Out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Link to="/login">
+                <Button variant="ghost" size="sm" icon={LogIn}>
+                  Login
+                </Button>
+              </Link>
+              <Link to="/signup">
+                <Button variant="primary" size="sm" icon={UserPlus}>
+                  Sign Up
+                </Button>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Mobile Hamburger Toggle */}
@@ -199,16 +216,31 @@ const Navbar = () => {
             </a>
           ))}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.5rem' }}>
-            <Link to="/login" style={{ width: '100%' }}>
-              <Button variant="outline" fullWidth icon={LogIn}>
-                Login
-              </Button>
-            </Link>
-            <Link to="/signup" style={{ width: '100%' }}>
-              <Button variant="primary" fullWidth icon={UserPlus}>
-                Sign Up
-              </Button>
-            </Link>
+            {user ? (
+              <>
+                <Link to="/dashboard" style={{ width: '100%' }}>
+                  <Button variant="primary" fullWidth icon={LayoutDashboard}>
+                    Go to Dashboard
+                  </Button>
+                </Link>
+                <Button variant="outline" fullWidth icon={LogOut} onClick={() => { setMobileOpen(false); logout(); }}>
+                  Sign Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link to="/login" style={{ width: '100%' }}>
+                  <Button variant="outline" fullWidth icon={LogIn}>
+                    Login
+                  </Button>
+                </Link>
+                <Link to="/signup" style={{ width: '100%' }}>
+                  <Button variant="primary" fullWidth icon={UserPlus}>
+                    Sign Up
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}

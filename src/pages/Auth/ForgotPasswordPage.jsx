@@ -3,20 +3,32 @@ import { Link } from 'react-router-dom';
 import { Shield, Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import Button from '../../components/common/Button';
 import Card from '../../components/common/Card';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, parseAuthError } from '../../context/AuthContext';
 
 const ForgotPasswordPage = () => {
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { resetPassword } = useAuth();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    await resetPassword(email);
-    setLoading(false);
-    setSubmitted(true);
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError('Please enter your registered email address.');
+      return;
+    }
+    try {
+      setError('');
+      setLoading(true);
+      await resetPassword(cleanEmail);
+      setSubmitted(true);
+    } catch (err) {
+      setError(parseAuthError(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -92,6 +104,21 @@ const ForgotPasswordPage = () => {
             </div>
           ) : (
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {error && (
+                <div
+                  style={{
+                    padding: '0.75rem 1rem',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'rgba(217, 45, 58, 0.08)',
+                    border: '1px solid var(--color-emergency)',
+                    color: 'var(--color-emergency)',
+                    fontSize: '0.85rem',
+                    fontWeight: 600
+                  }}
+                >
+                  {error}
+                </div>
+              )}
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
                   Registered Email Address

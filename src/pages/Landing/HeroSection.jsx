@@ -45,15 +45,14 @@ const HeroSection = () => {
 
       <div className="container" style={{ position: 'relative', zIndex: 1 }}>
         <div
+          className="grid-12"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(12, 1fr)',
             gap: '2.5rem',
             alignItems: 'center'
           }}
         >
           {/* Left Text Column */}
-          <div style={{ gridColumn: 'span 12 / span 12' }} className="hero-text-col">
+          <div className="col-12-lg-7">
             <Badge variant="secondary" icon={Shield} className="animate-pulse-glow">
               SecureHer — AI-Based Women’s Security Application
             </Badge>
@@ -110,7 +109,8 @@ const HeroSection = () => {
             <div
               style={{
                 display: 'flex',
-                gap: '2.5rem',
+                flexWrap: 'wrap',
+                gap: '1.5rem 2.5rem',
                 marginTop: '3.5rem',
                 paddingTop: '2rem',
                 borderTop: '1px solid rgba(246, 221, 229, 0.8)'
@@ -144,7 +144,7 @@ const HeroSection = () => {
           </div>
 
           {/* Right Visual Card Showcase */}
-          <div style={{ gridColumn: 'span 12 / span 12' }} className="hero-visual-col">
+          <div className="col-12-lg-5">
             <div
               style={{
                 position: 'relative',
@@ -185,7 +185,7 @@ const HeroSection = () => {
                 <p style={{ fontSize: '0.925rem', color: 'var(--color-text-muted)', marginBottom: '1.75rem' }}>
                   Real-time journey tracking, tamper-evident cryptographic evidence, and instant emergency dispatch.
                 </p>
-                <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <Badge variant="primary" icon={Lock}>Web Crypto SHA-256</Badge>
                   <Badge variant="secondary" icon={Navigation}>Live Journey</Badge>
                 </div>
@@ -193,11 +193,11 @@ const HeroSection = () => {
 
               {/* Floating Pill 1: SOS Badge */}
               <div
-                className="glass-card"
+                className="glass-card hero-floating-pill"
                 style={{
                   position: 'absolute',
                   top: '-1.5rem',
-                  left: '-1.5rem',
+                  left: '0.5rem',
                   padding: '0.75rem 1.25rem',
                   display: 'flex',
                   alignItems: 'center',
@@ -228,11 +228,11 @@ const HeroSection = () => {
 
               {/* Floating Pill 2: Nearby Services */}
               <div
-                className="glass-card"
+                className="glass-card hero-floating-pill"
                 style={{
                   position: 'absolute',
                   bottom: '-1.5rem',
-                  right: '-1rem',
+                  right: '0.5rem',
                   padding: '0.75rem 1.25rem',
                   display: 'flex',
                   alignItems: 'center',

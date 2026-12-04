@@ -153,7 +153,7 @@ const SettingsPage = () => {
                 <Bell size={20} color="var(--color-secondary)" />
                 <div>
                   <div style={{ fontWeight: 700, color: 'var(--color-primary)', fontSize: '0.9rem' }}>Browser Notifications</div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>For medication alerts and SOS broadcast updates</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>For Trusted Journey overdue alerts and SOS broadcast updates</div>
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>

@@ -13,7 +13,11 @@ from fastapi import HTTPException
 
 # Add backend directory to sys.path
 sys.path.insert(0, 'backend')
-from main import app, health_check, send_sos_push_alert, share_journey_update, send_sos_email_alert, SOSPushRequest, JourneyShareRequest, SOSEmailRequest
+from main import (
+    app, health_check, send_sos_push_alert, share_journey_update,
+    send_sos_email_alert, secureher_ai_router,
+    SOSPushRequest, JourneyShareRequest, SOSEmailRequest, AIRequest
+)
 
 class TestBackendEndpoints(unittest.TestCase):
 
@@ -211,6 +215,34 @@ class TestBackendEndpoints(unittest.TestCase):
             self.assertFalse(res.get("success"))
             self.assertEqual(res.get("emailStatus"), "failed")
             self.assertEqual(res.get("providerStatus"), "missing_credentials")
+
+    def test_sos_email_requires_auth_when_firebase_key_set(self):
+        """Security test: /api/sos/email must reject missing/invalid auth with 401"""
+        req = SOSEmailRequest(latitude=12.9716, longitude=77.5946, recipientEmail="guardian@example.com")
+        with patch("main.FIREBASE_API_KEY", "configured_key"):
+            with self.assertRaises(HTTPException) as ctx:
+                send_sos_email_alert(req, authorization=None)
+            self.assertEqual(ctx.exception.status_code, 401)
+            with patch("main.verify_firebase_token", return_value=None):
+                with self.assertRaises(HTTPException) as ctx2:
+                    send_sos_email_alert(req, authorization="Bearer invalid")
+                self.assertEqual(ctx2.exception.status_code, 401)
+
+    def test_journey_share_requires_auth_when_firebase_key_set(self):
+        """Security test: /api/journey/share must reject missing/invalid auth with 401"""
+        req = JourneyShareRequest(journeyTitle="Commute", destinationLabel="Home", recipientEmail="g@example.com")
+        with patch("main.FIREBASE_API_KEY", "configured_key"):
+            with self.assertRaises(HTTPException) as ctx:
+                share_journey_update(req, authorization=None)
+            self.assertEqual(ctx.exception.status_code, 401)
+
+    def test_ai_router_requires_auth_when_firebase_key_set(self):
+        """Security test: /api/ai must reject missing/invalid auth with 401"""
+        req = AIRequest(prompt="How do I use SOS?")
+        with patch("main.FIREBASE_API_KEY", "configured_key"):
+            with self.assertRaises(HTTPException) as ctx:
+                secureher_ai_router(req, authorization=None)
+            self.assertEqual(ctx.exception.status_code, 401)
 
 if __name__ == "__main__":
     unittest.main()

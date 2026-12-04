@@ -281,3 +281,25 @@ button, input, select, textarea {
   color: var(--color-primary);
 }
 
+/* Responsive 12-Column Grid System (1-col mobile stacking avoids 11-gap overflow, 12-col split at 992px) */
+.grid-12 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.col-12-lg-7,
+.col-12-lg-5,
+.col-12-lg-8,
+.col-12-lg-4 {
+  grid-column: span 1;
+  min-width: 0;
+}
+@media (min-width: 992px) {
+  .grid-12 {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .col-12-lg-7 { grid-column: span 7; }
+  .col-12-lg-5 { grid-column: span 5; }
+  .col-12-lg-8 { grid-column: span 8; }
+  .col-12-lg-4 { grid-column: span 4; }
+}
+

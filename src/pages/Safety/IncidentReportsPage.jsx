@@ -481,7 +481,7 @@ const IncidentReportsPage = () => {
           </Button>
         </Card>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '1.5rem' }}>
           {filteredReports.map((report) => (
             <Card key={report.id} padding="lg" hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <div>
