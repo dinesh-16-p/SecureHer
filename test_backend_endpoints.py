@@ -282,5 +282,25 @@ class TestBackendEndpoints(unittest.TestCase):
             self.assertEqual(res.get("platform"), "twilio")
             self.assertEqual(res.get("sentCount"), 1)
 
+    def test_sos_sms_twilio_572006_trial_template_fallback(self):
+        """Verify /api/sos/sms retries with predefined template when Twilio Trial returns 572006"""
+        req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.877, userName="Dinesh")
+        fail_resp = MagicMock()
+        fail_resp.status_code = 400
+        fail_resp.text = '{"code":572006,"message":"Invalid template name. Trial accounts can only use predefined SMS templates.","status":400}'
+        ok_resp = MagicMock()
+        ok_resp.status_code = 201
+        ok_resp.text = '{"sid": "SM_TRIAL_123"}'
+        ok_resp.json.return_value = {"sid": "SM_TRIAL_123"}
+        with patch("main.verify_firebase_token", return_value={"uid": "user123", "displayName": "Dinesh"}), \
+             patch("main.TWILIO_ACCOUNT_SID", "AC_test"), \
+             patch("main.TWILIO_AUTH_TOKEN", "auth_test"), \
+             patch("main.TWILIO_FROM_NUMBER", "+17372212163"), \
+             patch("requests.post", side_effect=[fail_resp, ok_resp]):
+            res = send_sos_sms_alert(req, authorization="Bearer valid_token")
+            self.assertTrue(res.get("success"))
+            self.assertEqual(res.get("smsStatus"), "dispatched_to_carrier")
+            self.assertEqual(res.get("sentCount"), 1)
+
 if __name__ == "__main__":
     unittest.main()
