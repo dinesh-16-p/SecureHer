@@ -275,14 +275,14 @@ export const SafetyProvider = ({ children }) => {
           if (currentLocationRef.current?.isCalibrated && (pos.accuracy == null || pos.accuracy > 25)) {
             return;
           }
-          // If we already have a fresh (< 30s) high-accuracy fix, reject temporary low-accuracy spike (> 200m)
+          // If we already have a fresh (< 120s) street-level fix (<= 150m), reject coarse IP/cell spikes
           if (
             currentLocationRef.current &&
-            currentLocationRef.current.isFresh &&
+            isLocationFresh(currentLocationRef.current, LOCATION_MAX_AGE_MS) &&
             currentLocationRef.current.accuracy != null &&
-            currentLocationRef.current.accuracy <= 25 &&
+            currentLocationRef.current.accuracy <= 150 &&
             pos.accuracy != null &&
-            pos.accuracy > 200
+            (pos.accuracy > 250 || pos.accuracy > currentLocationRef.current.accuracy * 3)
           ) {
             return;
           }

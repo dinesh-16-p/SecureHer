@@ -79,10 +79,10 @@ export const formatLocationFix = (position, customOptions = {}) => {
 export const requestLocationAccess = (options = {}) => {
   const {
     enableHighAccuracy = true,
-    timeout = 12000,
+    timeout = 6000,
     maximumAge = 0, // Default to 0 to prefer a fresh hardware fix for safety operations
     maxAgeMs = LOCATION_MAX_AGE_MS,
-    targetAccuracy = 25 // Target accuracy in meters (<= 25m is high-accuracy satellite lock)
+    targetAccuracy = 80 // Resolve immediately on satellite GPS (<=25m) or street-level Wi-Fi (<=80m)
   } = options;
 
   return new Promise((resolve, reject) => {
@@ -144,9 +144,9 @@ export const requestLocationAccess = (options = {}) => {
       reject(customErr);
     };
 
-    // Progressive acquisition using watchPosition to allow GPS hardware lock
+    // Progressive acquisition using watchPosition to allow fast Wi-Fi or GPS lock
     try {
-      const maxWait = Math.min(Math.max(1500, timeout - 1500), 5000);
+      const maxWait = Math.min(Math.max(1500, timeout - 1500), 2500);
       timerId = setTimeout(() => {
         if (bestFix) {
           finish(bestFix);
@@ -155,7 +155,7 @@ export const requestLocationAccess = (options = {}) => {
           navigator.geolocation.getCurrentPosition(
             (pos) => finish(formatLocationFix(pos, { maxAgeMs, source: 'gps' })),
             (err) => fail(err),
-            { enableHighAccuracy: false, timeout: 4000, maximumAge: Math.max(maximumAge, 30000) }
+            { enableHighAccuracy: false, timeout: 3000, maximumAge: Math.max(maximumAge, 30000) }
           );
         }
       }, maxWait);
@@ -166,9 +166,13 @@ export const requestLocationAccess = (options = {}) => {
           if (!bestFix || (fix.accuracy != null && (bestFix.accuracy == null || fix.accuracy < bestFix.accuracy))) {
             bestFix = fix;
           }
-          // If high-accuracy satellite lock achieved, resolve immediately
+          // Resolve immediately on street-level Wi-Fi or GPS lock (<= 80m), or give coarse fix up to 1.5s to refine
           if (fix.accuracy != null && fix.accuracy <= targetAccuracy) {
             finish(fix);
+          } else if (bestFix) {
+            setTimeout(() => {
+              if (!resolved && bestFix) finish(bestFix);
+            }, 1200);
           }
         },
         (err) => {
