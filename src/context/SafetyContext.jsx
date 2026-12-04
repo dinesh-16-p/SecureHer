@@ -43,7 +43,18 @@ export const SafetyProvider = ({ children }) => {
   const [emergencyContacts, setEmergencyContacts] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(true);
 
-  const [currentLocation, setCurrentLocation] = useState(null);
+  const [currentLocation, setCurrentLocation] = useState(() => {
+    try {
+      const saved = localStorage.getItem('secureher_calibrated_location');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return null;
+  });
   const [locationError, setLocationError] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
   const [isWatchingLocation, setIsWatchingLocation] = useState(false);
@@ -52,7 +63,7 @@ export const SafetyProvider = ({ children }) => {
   const watchIdRef = useRef(null);
   const locationSubscribersRef = useRef(new Set());
   const isSosInFlightRef = useRef(false);
-  const currentLocationRef = useRef(null);
+  const currentLocationRef = useRef(currentLocation);
 
   useEffect(() => {
     currentLocationRef.current = currentLocation;
@@ -163,9 +174,15 @@ export const SafetyProvider = ({ children }) => {
 
   // Manual trigger to request / refresh location
   const getCurrentPosition = useCallback(async (options = {}) => {
+    const { forceFresh = true, timeout = 12000, maxAgeMs = LOCATION_MAX_AGE_MS, ignoreCalibrated = false } = options;
+
+    // Keep user's calibrated pin active on desktop/indoor environments unless explicitly reset
+    if (!ignoreCalibrated && currentLocationRef.current?.isCalibrated) {
+      return currentLocationRef.current;
+    }
+
     setIsLocating(true);
     setLocationError(null);
-    const { forceFresh = true, timeout = 12000, maxAgeMs = LOCATION_MAX_AGE_MS } = options;
 
     try {
       const loc = await requestLocationAccess({
@@ -202,8 +219,11 @@ export const SafetyProvider = ({ children }) => {
   // (essential on desktop laptops or indoor spaces where browser Wi-Fi/IP location is inaccurate)
   const setManualLocation = useCallback((coords) => {
     if (!coords) {
+      try {
+        localStorage.removeItem('secureher_calibrated_location');
+      } catch (_) {}
       // Clear manual override and trigger a fresh GPS acquisition
-      getCurrentPosition({ forceFresh: true });
+      getCurrentPosition({ forceFresh: true, ignoreCalibrated: true });
       return;
     }
     const { latitude, longitude, accuracy = 5, address = null } = coords;
@@ -223,6 +243,9 @@ export const SafetyProvider = ({ children }) => {
       isCalibrated: true,
       address
     };
+    try {
+      localStorage.setItem('secureher_calibrated_location', JSON.stringify(manualFix));
+    } catch (_) {}
     setCurrentLocation(manualFix);
     currentLocationRef.current = manualFix;
     setLocationError(null);
@@ -354,7 +377,10 @@ export const SafetyProvider = ({ children }) => {
       let targetLoc = null;
       let locationStatus = 'unavailable';
 
-      if (cachedLoc && isLocationFresh(cachedLoc, 30000)) {
+      if (cachedLoc?.isCalibrated) {
+        targetLoc = { ...cachedLoc, timestamp: Date.now(), ageMs: 0, isFresh: true, isStale: false };
+        locationStatus = 'fresh';
+      } else if (cachedLoc && isLocationFresh(cachedLoc, 30000)) {
         targetLoc = { ...cachedLoc, isFresh: true, isStale: false };
         locationStatus = 'fresh';
       } else {
