@@ -208,6 +208,84 @@ export const sendSOSPushAlert = async ({
 };
 
 /**
+ * Dispatch Emergency SOS SMS via authenticated FastAPI Backend (Twilio) for Web/PWA users
+ */
+export const sendSOSSmsAlert = async ({
+  token,
+  recipientPhone,
+  recipients,
+  latitude,
+  longitude,
+  accuracy,
+  isStale = false,
+  userName,
+  eventId
+}) => {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const payload = {
+      recipientPhone: recipientPhone || null,
+      recipients: Array.isArray(recipients) ? recipients : [],
+      latitude: latitude ?? null,
+      longitude: longitude ?? null,
+      accuracy: accuracy ?? null,
+      isStale: Boolean(isStale),
+      userName: userName || 'SecureHer User',
+      eventId: eventId || null
+    };
+
+    const response = await fetch(`${API_BASE_URL}/api/sos/sms`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+
+    const result = await response.json().catch(() => ({}));
+    if (response.ok && result.success) {
+      return {
+        success: true,
+        channel: 'sms',
+        platform: 'twilio',
+        status: result.smsStatus || 'dispatched_to_carrier',
+        sentCount: result.sentCount || 1,
+        recipients: result.recipients || [],
+        message: result.message || 'Emergency SMS queued via Twilio.'
+      };
+    }
+
+    return {
+      success: false,
+      channel: 'sms',
+      platform: 'twilio',
+      status: result.smsStatus || 'failed',
+      error: result.detail || result.message || `HTTP ${response.status}`,
+      message: result.detail || result.message || 'Backend SMS gateway rejected dispatch.'
+    };
+  } catch (err) {
+    return {
+      success: false,
+      channel: 'sms',
+      platform: 'twilio',
+      status: 'unreachable',
+      error: err.message,
+      message: 'Backend SMS service is unreachable.'
+    };
+  }
+};
+
+/**
  * Share journey progress and expected arrival with trusted contacts
  */
 export const shareJourneyProgress = async ({

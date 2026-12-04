@@ -19,7 +19,7 @@ import {
   checkAllPermissions
 } from '../services/permissionService';
 import { sosAlarm } from '../services/audio/sosAlarm';
-import { sendSOSPushAlert, sendSOSEmailAlert, checkBackendHealth } from '../services/api/safetyApi';
+import { sendSOSPushAlert, sendSOSEmailAlert, sendSOSSmsAlert, checkBackendHealth } from '../services/api/safetyApi';
 import {
   dispatchEmergencySms,
   isNativeSmsSupported,
@@ -535,7 +535,31 @@ export const SafetyProvider = ({ children }) => {
         }
       }
 
-      // Dispatch Email & Push in parallel
+      // On Web/PWA where native SIM SMS is unsupported, dispatch SMS via Twilio backend gateway
+      const webSmsPromise = (!isNativeSmsSupported() && recipientPhones.length > 0)
+        ? sendSOSSmsAlert({
+            token: idToken,
+            recipientPhone: primaryPhone,
+            recipients: recipientPhones,
+            latitude: targetLoc?.latitude ?? null,
+            longitude: targetLoc?.longitude ?? null,
+            accuracy: targetLoc?.accuracy ?? null,
+            isStale: targetLoc?.isStale ?? false,
+            userName,
+            eventId: createdEventId
+          }).then((twilioRes) => {
+            if (twilioRes.success) {
+              smsResult = {
+                ...smsResult,
+                ...twilioRes,
+                smsUri: smsResult.smsUri || null
+              };
+            }
+            return twilioRes;
+          }).catch(() => null)
+        : Promise.resolve(null);
+
+      // Dispatch Email, Push, and Web SMS in parallel
       const emailPromise = validEmailContacts.length > 0
         ? sendSOSEmailAlert({
             token: idToken,
@@ -580,7 +604,7 @@ export const SafetyProvider = ({ children }) => {
         };
       });
 
-      [emailResult, pushResult] = await Promise.all([emailPromise, pushPromise]);
+      [emailResult, pushResult] = await Promise.all([emailPromise, pushPromise, webSmsPromise]);
 
       // 7. Update Firestore event with SMS, Email, and Push outcomes
       if (user && createdEventId) {

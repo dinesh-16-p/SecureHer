@@ -32,6 +32,9 @@ BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "SecureHer Emergency Dispatch
 FIREBASE_API_KEY = os.getenv("FIREBASE_API_KEY", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "").strip()
 
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "her-a955f").strip()
 
@@ -144,6 +147,16 @@ class AIRequest(BaseModel):
     prompt: str
     userContext: Optional[Dict[str, Any]] = None
 
+class SOSSmsRequest(BaseModel):
+    recipientPhone: Optional[str] = None
+    recipients: Optional[List[str]] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
+    isStale: Optional[bool] = False
+    userName: Optional[str] = "SecureHer User"
+    eventId: Optional[str] = None
+
 def verify_firebase_token(auth_header: Optional[str]) -> Optional[dict]:
     if not auth_header or not auth_header.startswith("Bearer "):
         return None
@@ -175,6 +188,7 @@ def health_check():
     """Health check endpoint verifying backend connectivity and service readiness"""
     brevo_configured = bool(BREVO_API_KEY and len(BREVO_API_KEY) > 10 and BREVO_SENDER_EMAIL)
     gemini_configured = bool(GEMINI_API_KEY and len(GEMINI_API_KEY) > 10)
+    twilio_configured = bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER)
     return {
         "status": "healthy",
         "service": "SecureHer Women's Security Backend",
@@ -182,6 +196,7 @@ def health_check():
         "fcmConfigured": firebase_admin_initialized,
         "brevoConfigured": brevo_configured,
         "senderConfigured": bool(BREVO_SENDER_EMAIL),
+        "twilioConfigured": twilio_configured,
         "geminiConfigured": gemini_configured,
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
@@ -718,6 +733,109 @@ def share_journey_update(req: JourneyShareRequest, authorization: Optional[str] 
             "emailStatus": "failed",
             "error": str(e)
         }
+
+def _normalize_e164_phone(raw_phone: str) -> str:
+    cleaned = re.sub(r"[\s\-\(\)\.]", "", (raw_phone or "").strip())
+    if not cleaned:
+        return ""
+    if cleaned.startswith("+"):
+        return cleaned
+    # Default 10-digit Indian mobile numbers to +91 if country code omitted
+    if len(cleaned) == 10 and cleaned.isdigit():
+        return f"+91{cleaned}"
+    return f"+{cleaned}" if cleaned.isdigit() else ""
+
+@app.post("/api/sos/sms")
+def send_sos_sms_alert(req: SOSSmsRequest, authorization: Optional[str] = Header(None)):
+    """
+    Dispatches Emergency SOS SMS via Twilio REST API for Web/PWA users.
+    Requires Firebase Auth ID token when FIREBASE_API_KEY is configured.
+    """
+    logger.info("Received SOS SMS alert dispatch request")
+    auth_user = require_authenticated_user(authorization, "emergency SOS SMS dispatch")
+    user_name = auth_user.get("displayName") if auth_user and auth_user.get("displayName") else (req.userName or "SecureHer User")
+
+    raw_numbers = list(req.recipients or [])
+    if req.recipientPhone:
+        raw_numbers.insert(0, req.recipientPhone)
+
+    valid_numbers = []
+    for num in raw_numbers:
+        norm = _normalize_e164_phone(num)
+        if norm and re.match(r"^\+[0-9]{7,15}$", norm) and norm not in valid_numbers:
+            valid_numbers.append(norm)
+
+    if not valid_numbers:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No valid emergency contact phone number provided."
+        )
+
+    if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
+        return {
+            "success": False,
+            "smsStatus": "missing_credentials",
+            "sentCount": 0,
+            "recipients": valid_numbers,
+            "message": "Twilio SMS credentials are not configured on the backend."
+        }
+
+    sms_body = f"EMERGENCY! {user_name} needs help. Contact immediately."
+    if req.latitude is not None and req.longitude is not None:
+        acc_note = f" (+/-{int(round(req.accuracy))}m)" if req.accuracy is not None else ""
+        if req.isStale:
+            acc_note += " [Stale]"
+        sms_body += f" Location{acc_note}: https://maps.google.com/?q={req.latitude:.5f},{req.longitude:.5f}"
+    else:
+        sms_body += " (GPS unavailable)"
+
+    twilio_url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
+    sent_to = []
+    failed_to = []
+    sids = []
+
+    for dest in valid_numbers:
+        try:
+            resp = requests.post(
+                twilio_url,
+                auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
+                data={"To": dest, "From": TWILIO_FROM_NUMBER, "Body": sms_body},
+                timeout=10
+            )
+            if resp.status_code in [200, 201]:
+                resp_json = resp.json() if resp.text else {}
+                sent_to.append(dest)
+                if resp_json.get("sid"):
+                    sids.append(resp_json["sid"])
+            else:
+                err_msg = resp.text[:250] if resp.text else f"HTTP {resp.status_code}"
+                logger.warning("Twilio rejected SMS to %s: %s", dest, err_msg)
+                failed_to.append({"phone": dest, "error": err_msg})
+        except Exception as exc:
+            logger.error("Twilio connection error for %s: %s", dest, exc)
+            failed_to.append({"phone": dest, "error": str(exc)})
+
+    if sent_to:
+        return {
+            "success": True,
+            "smsStatus": "dispatched_to_carrier",
+            "platform": "twilio",
+            "sentCount": len(sent_to),
+            "recipients": sent_to,
+            "failedRecipients": failed_to,
+            "sids": sids,
+            "message": f"Emergency SMS queued via Twilio for {', '.join(sent_to)}."
+        }
+
+    return {
+        "success": False,
+        "smsStatus": "failed",
+        "platform": "twilio",
+        "sentCount": 0,
+        "recipients": valid_numbers,
+        "failedRecipients": failed_to,
+        "message": failed_to[0]["error"] if failed_to else "Twilio SMS dispatch failed."
+    }
 
 @app.post("/api/ai")
 def secureher_ai_router(req: AIRequest, authorization: Optional[str] = Header(None)):

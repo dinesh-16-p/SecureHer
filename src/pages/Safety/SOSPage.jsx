@@ -353,10 +353,13 @@ const SOSPage = () => {
                 {sosStatus.smsStatus === 'dispatched_to_carrier' ? (
                   <div style={{ textAlign: 'right' }}>
                     <span style={{ color: '#2E7D32', fontWeight: 700 }}>
-                      Handed to Cellular Carrier Radio ✓
+                      {sosStatus.smsPlatform === 'twilio'
+                        ? 'Accepted by SMS Gateway (Twilio) ✓'
+                        : 'Handed to Cellular Carrier Radio ✓'}
                     </span>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                      To: {sosStatus.smsRecipient || primaryEmergencyContact?.phone} (Direct Android SMS)
+                      To: {sosStatus.smsRecipient || primaryEmergencyContact?.phone}{' '}
+                      ({sosStatus.smsPlatform === 'twilio' ? 'Cloud SMS Relay' : 'Direct Android SMS'})
                     </div>
                   </div>
                 ) : sosStatus.smsStatus === 'unsupported_platform' ? (

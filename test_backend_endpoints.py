@@ -15,8 +15,8 @@ from fastapi import HTTPException
 sys.path.insert(0, 'backend')
 from main import (
     app, health_check, send_sos_push_alert, share_journey_update,
-    send_sos_email_alert, secureher_ai_router,
-    SOSPushRequest, JourneyShareRequest, SOSEmailRequest, AIRequest
+    send_sos_email_alert, send_sos_sms_alert, secureher_ai_router,
+    SOSPushRequest, JourneyShareRequest, SOSEmailRequest, SOSSmsRequest, AIRequest
 )
 
 class TestBackendEndpoints(unittest.TestCase):
@@ -243,6 +243,44 @@ class TestBackendEndpoints(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 secureher_ai_router(req, authorization=None)
             self.assertEqual(ctx.exception.status_code, 401)
+
+    def test_sos_sms_requires_auth_when_firebase_key_set(self):
+        """Security test: /api/sos/sms must reject missing auth with 401"""
+        req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.877)
+        with patch("main.FIREBASE_API_KEY", "configured_key"):
+            with self.assertRaises(HTTPException) as ctx:
+                send_sos_sms_alert(req, authorization=None)
+            self.assertEqual(ctx.exception.status_code, 401)
+
+    def test_sos_sms_missing_credentials(self):
+        """Verify /api/sos/sms handles missing Twilio credentials gracefully"""
+        req = SOSSmsRequest(recipientPhone="8767877925", latitude=19.076, longitude=72.877)
+        with patch("main.verify_firebase_token", return_value={"uid": "user123"}), \
+             patch("main.TWILIO_ACCOUNT_SID", ""), \
+             patch("main.TWILIO_AUTH_TOKEN", ""), \
+             patch("main.TWILIO_FROM_NUMBER", ""):
+            res = send_sos_sms_alert(req, authorization="Bearer valid_token")
+            self.assertFalse(res.get("success"))
+            self.assertEqual(res.get("smsStatus"), "missing_credentials")
+            self.assertIn("+918767877925", res.get("recipients", []))
+
+    def test_sos_sms_twilio_dispatch_success(self):
+        """Verify /api/sos/sms dispatches via Twilio REST API when credentials are configured"""
+        req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.877, userName="Dinesh")
+        mock_resp = MagicMock()
+        mock_resp.status_code = 201
+        mock_resp.text = '{"sid": "SM123456"}'
+        mock_resp.json.return_value = {"sid": "SM123456"}
+        with patch("main.verify_firebase_token", return_value={"uid": "user123", "displayName": "Dinesh"}), \
+             patch("main.TWILIO_ACCOUNT_SID", "AC_test"), \
+             patch("main.TWILIO_AUTH_TOKEN", "auth_test"), \
+             patch("main.TWILIO_FROM_NUMBER", "+17372212163"), \
+             patch("requests.post", return_value=mock_resp):
+            res = send_sos_sms_alert(req, authorization="Bearer valid_token")
+            self.assertTrue(res.get("success"))
+            self.assertEqual(res.get("smsStatus"), "dispatched_to_carrier")
+            self.assertEqual(res.get("platform"), "twilio")
+            self.assertEqual(res.get("sentCount"), 1)
 
 if __name__ == "__main__":
     unittest.main()
