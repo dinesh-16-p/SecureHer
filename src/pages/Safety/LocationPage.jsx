@@ -527,6 +527,7 @@ const LocationPage = () => {
   const isStaleFix = currentLocation ? (currentLocation.isStale || (currentLocation.ageMs > 120000)) : false;
   const isApproximate = currentLocation && (currentLocation.accuracy > 50 || accuracyLevel === 'poor') && !currentLocation.isCalibrated;
   const activeStyle = MAP_STYLES.find(s => s.id === activeStyleId);
+  const platformMeta = getLocationPlatformInfo ? getLocationPlatformInfo() : { isNative: false, platform: 'web', os: 'Unknown', browser: 'Browser', environmentLabel: 'Web Browser', provider: 'HTML5 Browser Geolocation API' };
 
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
@@ -561,7 +562,11 @@ const LocationPage = () => {
               <>
                 <strong>Location Permission Blocked:</strong> SecureHer needs your precise device location for accurate map tracking and emergency SOS alerts.
                 <div style={{ fontSize: '0.78rem', marginTop: '0.35rem', color: 'var(--color-text-muted)', fontWeight: 500 }}>
-                  <strong>Android Chrome:</strong> Tap the lock/tune icon in the address bar → <em>Permissions</em> → <em>Location</em> → <em>Allow</em> (and ensure <em>Precise</em> is enabled in Android Settings → Apps → Chrome → Permissions → Location).
+                  {platformMeta.os === 'Windows' ? (
+                    <><strong>Windows ({platformMeta.browser}):</strong> Click the lock/site icon in the address bar → <em>Location</em> → <em>Allow</em>, and enable <em>Windows Settings → Privacy &amp; security → Location</em>.</>
+                  ) : (
+                    <><strong>Android ({platformMeta.browser}):</strong> Tap the lock/tune icon in the address bar → <em>Permissions</em> → <em>Location</em> → <em>Allow</em>, and enable <em>Precise</em> + <em>Google Location Accuracy</em> in Android Settings.</>
+                  )}
                 </div>
               </>
             ) : (
@@ -1110,7 +1115,9 @@ const LocationPage = () => {
 
               {accuracyLevel === 'poor' && !isStaleFix && !currentLocation?.isCalibrated && (
                 <div style={{ padding: '0.6rem 0.75rem', background: 'rgba(217,45,58,0.08)', borderRadius: '6px', fontSize: '0.8rem', color: '#D92D3A', fontWeight: 600 }}>
-                  ⚠️ Low GPS accuracy (&gt; 100m). On Android, enable GPS + Google Location Accuracy and disable Battery Saver. On desktop browsers, Wi-Fi/IP estimation is used.
+                  {platformMeta.os === 'Windows'
+                    ? '⚠️ Low Accuracy (> 100m): Windows desktop/laptop browsers rely on Windows Location Services (Wi-Fi/network positioning, or an attached GPS if present) because most PCs lack GPS hardware. Tap Get Current Location to retry, or drag the red pin if indoors.'
+                    : '⚠️ Low Accuracy (> 100m): Enable Device Location, Precise Location, and Google Location Accuracy in Android Settings, and move near a window or outdoors before tapping Get Current Location.'}
                 </div>
               )}
 
@@ -1216,7 +1223,7 @@ const LocationPage = () => {
               return (
                 <div style={{ marginTop: '0.75rem', fontSize: '0.74rem', color: 'var(--color-primary)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                   <div><strong>Geolocation Supported:</strong> {typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'Yes' : 'No'} | <strong>Secure Context:</strong> {typeof window !== 'undefined' && window.isSecureContext ? 'Yes' : 'No'}</div>
-                  <div><strong>Platform:</strong> {platformInfo.platform} ({platformInfo.isNative ? 'Native Capacitor' : 'Web Browser'})</div>
+                  <div><strong>OS / Browser:</strong> {platformInfo.environmentLabel || platformInfo.platform} ({platformInfo.isNative ? 'Native Capacitor' : 'Web Browser'})</div>
                   <div><strong>Provider:</strong> {currentLocation?.provider || latest?.provider || platformInfo.provider}</div>
                   <div><strong>Permission (API):</strong> {permissions?.location || 'unknown'} {currentLocation?.isApproximateOnly ? '(COARSE ONLY)' : ''}</div>
                   <div><strong>Requested Mode:</strong> enableHighAccuracy:true, timeout:30000, maximumAge:0</div>
