@@ -822,24 +822,35 @@ def send_sos_sms_alert(req: SOSSmsRequest, authorization: Optional[str] = Header
                 if resp_json.get("sid"):
                     sids.append(resp_json["sid"])
             elif resp.status_code == 400 and "572006" in (resp.text or ""):
-                # Twilio Trial accounts restrict Body to predefined template names (e.g. sms_appointment_reminders)
-                trial_template = os.getenv("TWILIO_TRIAL_TEMPLATE", "sms_appointment_reminders").strip() or "sms_appointment_reminders"
-                logger.info("Twilio Trial 572006 detected; retrying %s with template '%s'", dest, trial_template)
-                retry_resp = requests.post(
-                    twilio_url,
-                    auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
-                    data={"To": dest, "From": TWILIO_FROM_NUMBER, "Body": trial_template},
-                    timeout=10
-                )
-                if retry_resp.status_code in [200, 201]:
-                    retry_json = retry_resp.json() if retry_resp.text else {}
-                    sent_to.append(dest)
-                    if retry_json.get("sid"):
-                        sids.append(retry_json["sid"])
-                else:
-                    err_msg = retry_resp.text[:250] if retry_resp.text else f"HTTP {retry_resp.status_code}"
-                    logger.warning("Twilio rejected trial template SMS to %s: %s", dest, err_msg)
-                    failed_to.append({"phone": dest, "error": err_msg})
+                # Twilio Trial accounts restrict Body to predefined template names (e.g. sms_internal_alerts / sms_appointment_reminders)
+                env_tpl = os.getenv("TWILIO_TRIAL_TEMPLATE", "").strip()
+                candidates = [env_tpl] if env_tpl else []
+                for fallback_tpl in ["sms_internal_alerts", "sms_internal_alert", "internal_alerts", "sms_appointment_reminders"]:
+                    if fallback_tpl not in candidates:
+                        candidates.append(fallback_tpl)
+                sent_via_tpl = False
+                last_err = ""
+                for tpl in candidates:
+                    logger.info("Twilio Trial 572006 detected; retrying %s with template '%s'", dest, tpl)
+                    retry_resp = requests.post(
+                        twilio_url,
+                        auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
+                        data={"To": dest, "From": TWILIO_FROM_NUMBER, "Body": tpl},
+                        timeout=10
+                    )
+                    if retry_resp.status_code in [200, 201]:
+                        retry_json = retry_resp.json() if retry_resp.text else {}
+                        sent_to.append(dest)
+                        if retry_json.get("sid"):
+                            sids.append(retry_json["sid"])
+                        sent_via_tpl = True
+                        break
+                    last_err = retry_resp.text[:250] if retry_resp.text else f"HTTP {retry_resp.status_code}"
+                    if retry_resp.status_code != 400 or "572006" not in last_err:
+                        break
+                if not sent_via_tpl:
+                    logger.warning("Twilio rejected trial template SMS to %s: %s", dest, last_err)
+                    failed_to.append({"phone": dest, "error": last_err})
             else:
                 err_msg = resp.text[:250] if resp.text else f"HTTP {resp.status_code}"
                 logger.warning("Twilio rejected SMS to %s: %s", dest, err_msg)
