@@ -182,6 +182,7 @@ export const formatLocationFix = (position, customOptions = {}) => {
     heading: coords.heading ?? null,
     speed: coords.speed ?? null,
     altitude: coords.altitude ?? null,
+    altitudeAccuracy: coords.altitudeAccuracy ?? null,
     timestamp,
     ageMs,
     isFresh,

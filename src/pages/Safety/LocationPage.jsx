@@ -64,6 +64,113 @@ const LocationPage = () => {
     }
   });
   const [diagLog, setDiagLog] = useState([]);
+  const [rawGetRuns, setRawGetRuns] = useState([]);
+  const [rawWatchRuns, setRawWatchRuns] = useState([]);
+  const [isTestingRawGet, setIsTestingRawGet] = useState(false);
+  const [isTestingRawWatch, setIsTestingRawWatch] = useState(false);
+  const [diagCopied, setDiagCopied] = useState(false);
+  const rawWatchRef = useRef(null);
+
+  const runRawGetCurrentPositionTest = useCallback(() => {
+    if (!navigator?.geolocation) {
+      setRawGetRuns((prev) => [{
+        run: prev.length + 1,
+        errorCode: 'UNSUPPORTED',
+        errorMessage: 'navigator.geolocation is not supported',
+        durationMs: 0,
+        recordedAt: new Date().toISOString()
+      }, ...prev]);
+      return;
+    }
+    setIsTestingRawGet(true);
+    const t0 = performance.now();
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const c = pos.coords;
+        setRawGetRuns((prev) => [{
+          run: prev.length + 1,
+          latitude: c.latitude,
+          longitude: c.longitude,
+          accuracy: c.accuracy,
+          altitude: c.altitude ?? null,
+          altitudeAccuracy: c.altitudeAccuracy ?? null,
+          heading: c.heading ?? null,
+          speed: c.speed ?? null,
+          timestamp: pos.timestamp,
+          timestampIso: new Date(pos.timestamp).toISOString(),
+          durationMs: Math.round(performance.now() - t0),
+          errorCode: null,
+          errorMessage: null,
+          recordedAt: new Date().toISOString()
+        }, ...prev]);
+        setIsTestingRawGet(false);
+      },
+      (err) => {
+        setRawGetRuns((prev) => [{
+          run: prev.length + 1,
+          latitude: null,
+          longitude: null,
+          accuracy: null,
+          timestamp: null,
+          durationMs: Math.round(performance.now() - t0),
+          errorCode: err.code,
+          errorMessage: err.message,
+          recordedAt: new Date().toISOString()
+        }, ...prev]);
+        setIsTestingRawGet(false);
+      },
+      { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }
+    );
+  }, []);
+
+  const runRawWatchPositionTest = useCallback(() => {
+    if (!navigator?.geolocation) return;
+    if (rawWatchRef.current !== null) {
+      navigator.geolocation.clearWatch(rawWatchRef.current);
+      rawWatchRef.current = null;
+      setIsTestingRawWatch(false);
+      return;
+    }
+    setIsTestingRawWatch(true);
+    const t0 = performance.now();
+    const wid = navigator.geolocation.watchPosition(
+      (pos) => {
+        const c = pos.coords;
+        setRawWatchRuns((prev) => [{
+          sample: prev.length + 1,
+          latitude: c.latitude,
+          longitude: c.longitude,
+          accuracy: c.accuracy,
+          altitude: c.altitude ?? null,
+          altitudeAccuracy: c.altitudeAccuracy ?? null,
+          heading: c.heading ?? null,
+          speed: c.speed ?? null,
+          timestamp: pos.timestamp,
+          timestampIso: new Date(pos.timestamp).toISOString(),
+          elapsedMs: Math.round(performance.now() - t0),
+          errorCode: null,
+          errorMessage: null
+        }, ...prev]);
+      },
+      (err) => {
+        setRawWatchRuns((prev) => [{
+          sample: prev.length + 1,
+          elapsedMs: Math.round(performance.now() - t0),
+          errorCode: err.code,
+          errorMessage: err.message
+        }, ...prev]);
+      },
+      { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }
+    );
+    rawWatchRef.current = wid;
+    setTimeout(() => {
+      if (rawWatchRef.current === wid) {
+        navigator.geolocation.clearWatch(wid);
+        rawWatchRef.current = null;
+        setIsTestingRawWatch(false);
+      }
+    }, 10000);
+  }, []);
 
   const mapContainerRef = useRef(null);
   const mapRef          = useRef(null);
@@ -1045,29 +1152,137 @@ const LocationPage = () => {
               const platformInfo = getLocationPlatformInfo ? getLocationPlatformInfo() : { isNative: false, platform: 'web', provider: 'Browser Geolocation API' };
               const latest = getLastGpsDiagnostics ? getLastGpsDiagnostics() : null;
               const entries = diagLog.length > 0 ? diagLog : (getGpsDiagnosticsLog ? getGpsDiagnosticsLog() : []);
+              const latestRawGet = rawGetRuns.find((r) => r.latitude != null) || rawGetRuns[0] || null;
+              const latestRawWatch = rawWatchRuns.find((r) => r.latitude != null) || rawWatchRuns[0] || null;
+              const markerLngLat = markerRef.current ? markerRef.current.getLngLat() : null;
+              const sosLoc = currentLocation && !currentLocation.isCalibrated && currentLocation.source !== 'manual_calibration' ? currentLocation : null;
+
+              const comparisonRows = [
+                {
+                  source: 'Browser getCurrentPosition',
+                  lat: latestRawGet?.latitude ?? '—',
+                  lng: latestRawGet?.longitude ?? '—',
+                  acc: latestRawGet?.accuracy != null ? `${latestRawGet.accuracy}m` : '—',
+                  ts: latestRawGet?.timestampIso ? latestRawGet.timestampIso.slice(11, 19) : '—'
+                },
+                {
+                  source: 'Browser watchPosition',
+                  lat: latestRawWatch?.latitude ?? '—',
+                  lng: latestRawWatch?.longitude ?? '—',
+                  acc: latestRawWatch?.accuracy != null ? `${latestRawWatch.accuracy}m` : '—',
+                  ts: latestRawWatch?.timestampIso ? latestRawWatch.timestampIso.slice(11, 19) : '—'
+                },
+                {
+                  source: 'SecureHer SafetyContext',
+                  lat: currentLocation?.latitude ?? '—',
+                  lng: currentLocation?.longitude ?? '—',
+                  acc: currentLocation?.accuracy != null ? `${currentLocation.accuracy}m` : '—',
+                  ts: currentLocation?.timestamp ? new Date(currentLocation.timestamp).toISOString().slice(11, 19) : '—'
+                },
+                {
+                  source: 'LocationPage Map Marker',
+                  lat: markerLngLat ? markerLngLat.lat : '—',
+                  lng: markerLngLat ? markerLngLat.lng : '—',
+                  acc: currentLocation?.accuracy != null ? `${currentLocation.accuracy}m` : '—',
+                  ts: currentLocation?.timestamp ? new Date(currentLocation.timestamp).toISOString().slice(11, 19) : '—'
+                },
+                {
+                  source: 'SOS Request Payload',
+                  lat: sosLoc?.latitude ?? '—',
+                  lng: sosLoc?.longitude ?? '—',
+                  acc: sosLoc?.accuracy != null ? `${sosLoc.accuracy}m` : '—',
+                  ts: sosLoc?.timestamp ? new Date(sosLoc.timestamp).toISOString().slice(11, 19) : '—'
+                }
+              ];
+
+              const handleCopyDiagnosticReport = () => {
+                const report = {
+                  generatedAt: new Date().toISOString(),
+                  userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+                  geolocationSupported: typeof navigator !== 'undefined' && 'geolocation' in navigator,
+                  isSecureContext: typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false,
+                  permissionApiState: permissions?.location || 'unknown',
+                  platformInfo,
+                  rawGetCurrentPositionRuns: rawGetRuns,
+                  rawWatchPositionSamples: rawWatchRuns,
+                  comparisonTable: comparisonRows,
+                  serviceDiagnosticsLog: entries
+                };
+                navigator.clipboard?.writeText(JSON.stringify(report, null, 2));
+                setDiagCopied(true);
+                setTimeout(() => setDiagCopied(false), 2500);
+              };
+
               return (
-                <div style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--color-primary)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <div style={{ marginTop: '0.75rem', fontSize: '0.74rem', color: 'var(--color-primary)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  <div><strong>Geolocation Supported:</strong> {typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'Yes' : 'No'} | <strong>Secure Context:</strong> {typeof window !== 'undefined' && window.isSecureContext ? 'Yes' : 'No'}</div>
                   <div><strong>Platform:</strong> {platformInfo.platform} ({platformInfo.isNative ? 'Native Capacitor' : 'Web Browser'})</div>
                   <div><strong>Provider:</strong> {currentLocation?.provider || latest?.provider || platformInfo.provider}</div>
-                  <div><strong>Permission:</strong> {permissions?.location || 'unknown'} {currentLocation?.isApproximateOnly ? '(COARSE ONLY)' : ''}</div>
-                  <div><strong>Requested Mode:</strong> {latest?.requestedMode || 'enableHighAccuracy:true, maximumAge:0'}</div>
-                  <div><strong>Raw Lat/Lng:</strong> {currentLocation ? `${currentLocation.latitude}, ${currentLocation.longitude}` : '—'}</div>
-                  <div><strong>Raw Accuracy:</strong> {currentLocation?.accuracy != null ? `${currentLocation.accuracy} m` : '—'}</div>
-                  <div><strong>Duration:</strong> {latest?.durationMs != null ? `${latest.durationMs} ms` : '—'}</div>
-                  <div><strong>Fresh / Stale:</strong> {currentLocation ? (currentLocation.isStale ? 'Stale' : 'Fresh') : '—'}</div>
-                  <div><strong>Timestamp:</strong> {currentLocation?.timestamp ? new Date(currentLocation.timestamp).toISOString() : '—'}</div>
+                  <div><strong>Permission (API):</strong> {permissions?.location || 'unknown'} {currentLocation?.isApproximateOnly ? '(COARSE ONLY)' : ''}</div>
+                  <div><strong>Requested Mode:</strong> enableHighAccuracy:true, timeout:30000, maximumAge:0</div>
+                  <div><strong>Context Lat/Lng:</strong> {currentLocation ? `${currentLocation.latitude}, ${currentLocation.longitude}` : '—'} | <strong>Acc:</strong> {currentLocation?.accuracy != null ? `${currentLocation.accuracy} m` : '—'}</div>
+                  <div><strong>Alt / AltAcc:</strong> {currentLocation?.altitude ?? '—'} / {currentLocation?.altitudeAccuracy ?? '—'} | <strong>Heading / Speed:</strong> {currentLocation?.heading ?? '—'} / {currentLocation?.speed ?? '—'}</div>
+                  <div><strong>Duration:</strong> {latest?.durationMs != null ? `${latest.durationMs} ms` : '—'} | <strong>Timestamp:</strong> {currentLocation?.timestamp ? new Date(currentLocation.timestamp).toISOString() : '—'}</div>
                   {latest?.error && (
                     <div style={{ color: '#D92D3A' }}><strong>Last Error:</strong> {latest.error}</div>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.4rem' }}>
-                    <Button size="sm" variant="outline" onClick={handleRecenter}>Re-test Fresh GPS</Button>
-                    <Button size="sm" variant="outline" onClick={() => { clearGpsDiagnosticsLog?.(); setDiagLog([]); }}>Clear Log</Button>
+
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
+                    <Button size="sm" variant="outline" onClick={runRawGetCurrentPositionTest} disabled={isTestingRawGet}>
+                      {isTestingRawGet ? 'Testing getCurrentPosition...' : 'Run Raw getCurrentPosition'}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={runRawWatchPositionTest}>
+                      {isTestingRawWatch ? 'Stop watchPosition (10s)' : 'Run 10s watchPosition'}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleCopyDiagnosticReport}>
+                      {diagCopied ? 'Copied Report ✓' : 'Copy Diagnostic Report'}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => { clearGpsDiagnosticsLog?.(); setDiagLog([]); setRawGetRuns([]); setRawWatchRuns([]); }}>Clear</Button>
                   </div>
-                  {entries.length > 0 && (
-                    <div style={{ maxHeight: '140px', overflowY: 'auto', marginTop: '0.4rem', padding: '0.4rem', background: 'rgba(0,0,0,0.03)', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.68rem' }}>
-                      {entries.slice(0, 8).map((e) => (
-                        <div key={e.id} style={{ borderBottom: '1px solid rgba(0,0,0,0.06)', padding: '0.2rem 0' }}>
-                          {e.loggedAt.slice(11, 19)} | {e.provider} | acc={e.accuracy ?? 'err'}m | {e.durationMs ?? '?'}ms {e.error ? `| ERR: ${e.error}` : ''}
+
+                  {/* Comparison Table */}
+                  <div style={{ overflowX: 'auto', marginTop: '0.4rem' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.67rem', fontFamily: 'monospace' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid rgba(0,0,0,0.15)', textAlign: 'left' }}>
+                          <th style={{ padding: '0.2rem' }}>Source</th>
+                          <th style={{ padding: '0.2rem' }}>Lat</th>
+                          <th style={{ padding: '0.2rem' }}>Lng</th>
+                          <th style={{ padding: '0.2rem' }}>Acc</th>
+                          <th style={{ padding: '0.2rem' }}>Time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparisonRows.map((r) => (
+                          <tr key={r.source} style={{ borderBottom: '1px solid rgba(0,0,0,0.06)' }}>
+                            <td style={{ padding: '0.2rem' }}>{r.source}</td>
+                            <td style={{ padding: '0.2rem' }}>{typeof r.lat === 'number' ? r.lat.toFixed(6) : r.lat}</td>
+                            <td style={{ padding: '0.2rem' }}>{typeof r.lng === 'number' ? r.lng.toFixed(6) : r.lng}</td>
+                            <td style={{ padding: '0.2rem' }}>{r.acc}</td>
+                            <td style={{ padding: '0.2rem' }}>{r.ts}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {rawGetRuns.length > 0 && (
+                    <div style={{ maxHeight: '110px', overflowY: 'auto', padding: '0.35rem', background: 'rgba(0,0,0,0.03)', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.66rem' }}>
+                      <div><strong>Raw getCurrentPosition Runs:</strong></div>
+                      {rawGetRuns.map((r) => (
+                        <div key={`g-${r.run}`} style={{ borderBottom: '1px solid rgba(0,0,0,0.06)', padding: '0.15rem 0' }}>
+                          #{r.run} | {r.errorCode ? `ERR(${r.errorCode}): ${r.errorMessage}` : `${r.latitude}, ${r.longitude} (±${r.accuracy}m)`} | {r.durationMs}ms
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {rawWatchRuns.length > 0 && (
+                    <div style={{ maxHeight: '110px', overflowY: 'auto', padding: '0.35rem', background: 'rgba(0,0,0,0.03)', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.66rem' }}>
+                      <div><strong>Raw watchPosition Samples:</strong></div>
+                      {rawWatchRuns.map((r) => (
+                        <div key={`w-${r.sample}`} style={{ borderBottom: '1px solid rgba(0,0,0,0.06)', padding: '0.15rem 0' }}>
+                          #{r.sample} | {r.errorCode ? `ERR(${r.errorCode}): ${r.errorMessage}` : `${r.latitude}, ${r.longitude} (±${r.accuracy}m)`} | +{r.elapsedMs}ms
                         </div>
                       ))}
                     </div>

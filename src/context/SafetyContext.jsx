@@ -208,8 +208,9 @@ export const SafetyProvider = ({ children }) => {
         return existing;
       }
 
-      // Do not overwrite a fresh street-level fix with a much coarser IP fix
+      // Only keep an older street-level fix during passive background checks, never when forceFresh is requested
       if (
+        !forceFresh &&
         existing &&
         !existing.isCalibrated &&
         isLocationFresh(existing, LOCATION_MAX_AGE_MS) &&
