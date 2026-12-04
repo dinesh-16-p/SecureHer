@@ -18,7 +18,12 @@ import {
   getAccuracyDisplayLabel,
   LOCATION_MAX_AGE_MS,
   ACCURACY_THRESHOLDS,
-  checkAllPermissions
+  checkAllPermissions,
+  getGpsDiagnosticsLog,
+  getLastGpsDiagnostics,
+  clearGpsDiagnosticsLog,
+  getLocationPlatformInfo,
+  getDetailedLocationPermission
 } from '../services/permissionService';
 import { sosAlarm } from '../services/audio/sosAlarm';
 import { sendSOSPushAlert, sendSOSEmailAlert, sendSOSSmsAlert, checkBackendHealth } from '../services/api/safetyApi';
@@ -45,27 +50,17 @@ export const SafetyProvider = ({ children }) => {
   const [emergencyContacts, setEmergencyContacts] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(true);
 
-  const [currentLocation, setCurrentLocation] = useState(() => {
-    try {
-      const saved = localStorage.getItem('secureher_calibrated_location');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
-          return parsed;
-        }
-      }
-    } catch (_) {}
-    return null;
-  });
+  const [currentLocation, setCurrentLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
   const [isWatchingLocation, setIsWatchingLocation] = useState(false);
 
-  // Centralized Watcher Subscriber Management
+  // Centralized Watcher Subscriber Management & Race Guard
   const watchIdRef = useRef(null);
   const locationSubscribersRef = useRef(new Set());
   const isSosInFlightRef = useRef(false);
   const currentLocationRef = useRef(currentLocation);
+  const locationRequestSeqRef = useRef(0);
 
   useEffect(() => {
     currentLocationRef.current = currentLocation;
@@ -174,15 +169,15 @@ export const SafetyProvider = ({ children }) => {
       }));
   }, [emergencyContacts]);
 
-  // Manual trigger to request / refresh location
+  // Manual trigger to request / refresh location (always requests fresh GPS, prevents race conditions)
   const getCurrentPosition = useCallback(async (options = {}) => {
-    const { forceFresh = true, timeout = 12000, maxAgeMs = LOCATION_MAX_AGE_MS, ignoreCalibrated = false } = options;
+    const { forceFresh = true, timeout = 20000, maxAgeMs = LOCATION_MAX_AGE_MS, ignoreCalibrated = true } = options;
 
-    // Keep user's calibrated pin active on desktop/indoor environments unless explicitly reset
     if (!ignoreCalibrated && currentLocationRef.current?.isCalibrated) {
       return currentLocationRef.current;
     }
 
+    const reqSeq = ++locationRequestSeqRef.current;
     setIsLocating(true);
     setLocationError(null);
 
@@ -192,10 +187,31 @@ export const SafetyProvider = ({ children }) => {
         timeout,
         maxAgeMs
       });
-      // Do not overwrite a fresh street-level fix with a much coarser IP fix
+
+      // Ignore superseded in-flight request to prevent race condition overwriting newer fix
+      if (reqSeq !== locationRequestSeqRef.current) {
+        return currentLocationRef.current || loc;
+      }
+
       const existing = currentLocationRef.current;
+      // Reject older timestamp if existing is already fresher and valid
       if (
         existing &&
+        !existing.isCalibrated &&
+        isValidCoordinates(existing.latitude, existing.longitude) &&
+        existing.timestamp &&
+        loc?.timestamp &&
+        loc.timestamp < existing.timestamp &&
+        isLocationFresh(existing, LOCATION_MAX_AGE_MS)
+      ) {
+        setIsLocating(false);
+        return existing;
+      }
+
+      // Do not overwrite a fresh street-level fix with a much coarser IP fix
+      if (
+        existing &&
+        !existing.isCalibrated &&
         isLocationFresh(existing, LOCATION_MAX_AGE_MS) &&
         existing.accuracy != null &&
         existing.accuracy <= 150 &&
@@ -205,30 +221,37 @@ export const SafetyProvider = ({ children }) => {
         setIsLocating(false);
         return existing;
       }
+
       setCurrentLocation(loc);
+      currentLocationRef.current = loc;
       setIsLocating(false);
       refreshPermissions();
       return loc;
     } catch (err) {
+      if (reqSeq !== locationRequestSeqRef.current) {
+        return currentLocationRef.current;
+      }
       const errMsg = err.message || 'Unable to retrieve location';
       setLocationError(errMsg);
       setIsLocating(false);
       refreshPermissions();
 
       // If we have an existing fix, mark it clearly as stale so the UI knows it is not current
-      if (currentLocation) {
+      const lastKnown = currentLocationRef.current;
+      if (lastKnown) {
         const markedStale = {
-          ...currentLocation,
+          ...lastKnown,
           isStale: true,
           isFresh: false,
-          staleReason: `Fresh fix failed (${errMsg}). Last fix is from ${new Date(currentLocation.timestamp).toLocaleTimeString()}`
+          staleReason: `Fresh fix failed (${errMsg}). Last fix is from ${new Date(lastKnown.timestamp).toLocaleTimeString()}`
         };
         setCurrentLocation(markedStale);
+        currentLocationRef.current = markedStale;
         return markedStale;
       }
       return null;
     }
-  }, [currentLocation, refreshPermissions]);
+  }, [refreshPermissions]);
 
   // Manual calibration: allows the user to pin/calibrate their exact position
   // (essential on desktop laptops or indoor spaces where browser Wi-Fi/IP location is inaccurate)
@@ -320,7 +343,7 @@ export const SafetyProvider = ({ children }) => {
         (err) => {
           setLocationError(err.message || 'Location watch error');
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
       );
       watchIdRef.current = wid;
     }
@@ -341,7 +364,7 @@ export const SafetyProvider = ({ children }) => {
 
   // Pre-warm live location watcher globally when authenticated & location permission is already granted
   useEffect(() => {
-    if (!user || permissions.location !== 'granted') return;
+    if (!user || (permissions.location !== 'granted' && permissions.location !== 'coarse-only')) return;
     const stopWarmWatch = startWatchingLocation();
     return () => {
       if (stopWarmWatch) stopWarmWatch();
@@ -832,6 +855,11 @@ export const SafetyProvider = ({ children }) => {
     isValidCoordinates,
     getAccuracyCategory,
     getAccuracyDisplayLabel,
+    getGpsDiagnosticsLog,
+    getLastGpsDiagnostics,
+    clearGpsDiagnosticsLog,
+    getLocationPlatformInfo,
+    getDetailedLocationPermission,
     LOCATION_MAX_AGE_MS,
     ACCURACY_THRESHOLDS,
     permissions,

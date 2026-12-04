@@ -45,11 +45,25 @@ const LocationPage = () => {
     currentLocation,
     locationError,
     isLocating,
+    permissions,
     getCurrentPosition,
     startWatchingLocation,
     setManualLocation,
-    getAccuracyDisplayLabel
+    getAccuracyDisplayLabel,
+    getGpsDiagnosticsLog,
+    getLastGpsDiagnostics,
+    clearGpsDiagnosticsLog,
+    getLocationPlatformInfo
   } = useSafety();
+
+  const [showDiagnostics, setShowDiagnostics] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('debug') === 'gps';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [diagLog, setDiagLog] = useState([]);
 
   const mapContainerRef = useRef(null);
   const mapRef          = useRef(null);
@@ -337,8 +351,11 @@ const LocationPage = () => {
 
   // ── 9. Manual recenter (fetches fresh validated device GPS before centering) ───
   const handleRecenter = useCallback(async () => {
-    const fresh = await getCurrentPosition({ forceFresh: true, timeout: 20000 });
+    const fresh = await getCurrentPosition({ forceFresh: true, ignoreCalibrated: true, timeout: 20000 });
     const target = fresh || currentLocation;
+    if (getGpsDiagnosticsLog) {
+      setDiagLog(getGpsDiagnosticsLog());
+    }
     if (mapRef.current && target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)) {
       mapRef.current.flyTo({
         center: [target.longitude, target.latitude],
@@ -346,7 +363,7 @@ const LocationPage = () => {
         essential: true,
       });
     }
-  }, [getCurrentPosition, currentLocation]);
+  }, [getCurrentPosition, currentLocation, getGpsDiagnosticsLog]);
 
   // ── 10. Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
@@ -902,9 +919,15 @@ const LocationPage = () => {
                 </div>
               )}
 
+              {currentLocation?.isApproximateOnly && (
+                <div style={{ padding: '0.6rem 0.75rem', background: 'rgba(217,45,58,0.08)', borderRadius: '6px', fontSize: '0.8rem', color: '#D92D3A', fontWeight: 600 }}>
+                  ⚠️ Approximate Location Only: Precise GPS permission is disabled. Enable <strong>Precise</strong> location in Android Settings &gt; Apps &gt; SecureHer &gt; Permissions.
+                </div>
+              )}
+
               {accuracyLevel === 'poor' && !isStaleFix && !currentLocation?.isCalibrated && (
                 <div style={{ padding: '0.6rem 0.75rem', background: 'rgba(217,45,58,0.08)', borderRadius: '6px', fontSize: '0.8rem', color: '#D92D3A', fontWeight: 600 }}>
-                  ⚠️ Low GPS accuracy (&gt; 100m). Laptop/PC browsers approximate location via Wi-Fi/IP. Drag the red pin on the map or search your address to calibrate.
+                  ⚠️ Low GPS accuracy (&gt; 100m). On Android, enable GPS + Google Location Accuracy and disable Battery Saver. On desktop browsers, Wi-Fi/IP estimation is used.
                 </div>
               )}
 
@@ -914,6 +937,68 @@ const LocationPage = () => {
                 </div>
               )}
             </div>
+          </Card>
+
+          {/* Developer-Only GPS Diagnostics (hidden unless toggled or ?debug=gps) */}
+          <Card padding="md" style={{ marginBottom: '1.5rem' }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (getGpsDiagnosticsLog) setDiagLog(getGpsDiagnosticsLog());
+                setShowDiagnostics((prev) => !prev);
+              }}
+              style={{
+                width: '100%',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                padding: 0,
+                color: 'var(--color-text-muted)',
+                fontSize: '0.8rem',
+                fontWeight: 700
+              }}
+            >
+              <span>Developer GPS Diagnostics</span>
+              <span>{showDiagnostics ? 'Hide ▲' : 'Show ▼'}</span>
+            </button>
+
+            {showDiagnostics && (() => {
+              const platformInfo = getLocationPlatformInfo ? getLocationPlatformInfo() : { isNative: false, platform: 'web', provider: 'Browser Geolocation API' };
+              const latest = getLastGpsDiagnostics ? getLastGpsDiagnostics() : null;
+              const entries = diagLog.length > 0 ? diagLog : (getGpsDiagnosticsLog ? getGpsDiagnosticsLog() : []);
+              return (
+                <div style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--color-primary)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  <div><strong>Platform:</strong> {platformInfo.platform} ({platformInfo.isNative ? 'Native Capacitor' : 'Web Browser'})</div>
+                  <div><strong>Provider:</strong> {currentLocation?.provider || latest?.provider || platformInfo.provider}</div>
+                  <div><strong>Permission:</strong> {permissions?.location || 'unknown'} {currentLocation?.isApproximateOnly ? '(COARSE ONLY)' : ''}</div>
+                  <div><strong>Requested Mode:</strong> {latest?.requestedMode || 'enableHighAccuracy:true, maximumAge:0'}</div>
+                  <div><strong>Raw Lat/Lng:</strong> {currentLocation ? `${currentLocation.latitude}, ${currentLocation.longitude}` : '—'}</div>
+                  <div><strong>Raw Accuracy:</strong> {currentLocation?.accuracy != null ? `${currentLocation.accuracy} m` : '—'}</div>
+                  <div><strong>Duration:</strong> {latest?.durationMs != null ? `${latest.durationMs} ms` : '—'}</div>
+                  <div><strong>Fresh / Stale:</strong> {currentLocation ? (currentLocation.isStale ? 'Stale' : 'Fresh') : '—'}</div>
+                  <div><strong>Timestamp:</strong> {currentLocation?.timestamp ? new Date(currentLocation.timestamp).toISOString() : '—'}</div>
+                  {latest?.error && (
+                    <div style={{ color: '#D92D3A' }}><strong>Last Error:</strong> {latest.error}</div>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.4rem' }}>
+                    <Button size="sm" variant="outline" onClick={handleRecenter}>Re-test Fresh GPS</Button>
+                    <Button size="sm" variant="outline" onClick={() => { clearGpsDiagnosticsLog?.(); setDiagLog([]); }}>Clear Log</Button>
+                  </div>
+                  {entries.length > 0 && (
+                    <div style={{ maxHeight: '140px', overflowY: 'auto', marginTop: '0.4rem', padding: '0.4rem', background: 'rgba(0,0,0,0.03)', borderRadius: '6px', fontFamily: 'monospace', fontSize: '0.68rem' }}>
+                      {entries.slice(0, 8).map((e) => (
+                        <div key={e.id} style={{ borderBottom: '1px solid rgba(0,0,0,0.06)', padding: '0.2rem 0' }}>
+                          {e.loggedAt.slice(11, 19)} | {e.provider} | acc={e.accuracy ?? 'err'}m | {e.durationMs ?? '?'}ms {e.error ? `| ERR: ${e.error}` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </Card>
 
           {/* Emergency Helplines */}
