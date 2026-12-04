@@ -15,6 +15,7 @@ const SOSPage = () => {
     validPhoneContacts,
     currentLocation,
     getCurrentPosition,
+    startWatchingLocation,
     sosActive,
     sosStatus,
     triggerSOS,
@@ -30,10 +31,12 @@ const SOSPage = () => {
   const holdIntervalRef = useRef(null);
   const quickConfirmTimerRef = useRef(null);
 
-  // Request fresh location on entering SOS page so hardware GPS is primed with high accuracy
+  // Request fresh location and warm up live watcher on entering SOS page
   useEffect(() => {
     getCurrentPosition({ forceFresh: true });
-  }, [getCurrentPosition]);
+    const stopWatch = startWatchingLocation();
+    return () => { if (stopWatch) stopWatch(); };
+  }, [getCurrentPosition, startWatchingLocation]);
 
   const startHolding = () => {
     if (sosActive) return;

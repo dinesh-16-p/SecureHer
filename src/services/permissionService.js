@@ -146,16 +146,16 @@ export const requestLocationAccess = (options = {}) => {
 
     // Progressive acquisition using watchPosition to allow GPS hardware lock
     try {
-      const maxWait = Math.min(timeout, 6000);
+      const maxWait = Math.min(Math.max(1500, timeout - 1500), 5000);
       timerId = setTimeout(() => {
         if (bestFix) {
           finish(bestFix);
         } else {
-          // If watchPosition didn't deliver any position yet, do a direct getCurrentPosition fallback
+          // If high-accuracy watchPosition didn't deliver yet, fall back to fast Wi-Fi/OS positioning
           navigator.geolocation.getCurrentPosition(
             (pos) => finish(formatLocationFix(pos, { maxAgeMs, source: 'gps' })),
             (err) => fail(err),
-            { enableHighAccuracy, timeout: Math.max(1000, timeout - maxWait), maximumAge }
+            { enableHighAccuracy: false, timeout: 4000, maximumAge: Math.max(maximumAge, 30000) }
           );
         }
       }, maxWait);
@@ -175,11 +175,11 @@ export const requestLocationAccess = (options = {}) => {
           if (err.code === 1) { // PERMISSION_DENIED
             fail(err);
           } else if (!bestFix) {
-            // Attempt getCurrentPosition fallback
+            // Attempt fast Wi-Fi/OS getCurrentPosition fallback
             navigator.geolocation.getCurrentPosition(
               (pos) => finish(formatLocationFix(pos, { maxAgeMs, source: 'gps' })),
               (fallbackErr) => fail(fallbackErr),
-              { enableHighAccuracy, timeout: 5000, maximumAge }
+              { enableHighAccuracy: false, timeout: 4000, maximumAge: Math.max(maximumAge, 30000) }
             );
           } else {
             finish(bestFix);
