@@ -1088,10 +1088,12 @@ const LocationPage = () => {
                     ? 'Calibrated & Locked'
                     : isStaleFix
                     ? 'Last known (Stale)'
+                    : currentLocation.accuracy != null && currentLocation.accuracy > 1000
+                    ? 'Highly Inaccurate'
                     : currentLocation.isApproximateOnly || accuracyLevel === 'poor'
                     ? 'Approximate'
                     : 'Fresh',
-                  warn: !currentLocation || isStaleFix || currentLocation?.isApproximateOnly
+                  warn: !currentLocation || isStaleFix || currentLocation?.isApproximateOnly || (currentLocation?.accuracy != null && currentLocation.accuracy > 1000)
                 },
                 { label: 'Last Fix',  value: currentLocation?.timestamp ? formatTimestamp(currentLocation.timestamp) : '—' },
               ].map(row => (
@@ -1115,9 +1117,12 @@ const LocationPage = () => {
 
               {accuracyLevel === 'poor' && !isStaleFix && !currentLocation?.isCalibrated && (
                 <div style={{ padding: '0.6rem 0.75rem', background: 'rgba(217,45,58,0.08)', borderRadius: '6px', fontSize: '0.8rem', color: '#D92D3A', fontWeight: 600 }}>
+                  {currentLocation?.accuracy != null && currentLocation.accuracy > 1000
+                    ? `⚠️ Highly Inaccurate Location (±${Math.round(currentLocation.accuracy)}m): The browser is returning coarse IP/network coordinates rather than GPS. `
+                    : '⚠️ Low Accuracy (> 100m): '}
                   {platformMeta.os === 'Windows'
-                    ? '⚠️ Low Accuracy (> 100m): Windows desktop/laptop browsers rely on Windows Location Services (Wi-Fi/network positioning, or an attached GPS if present) because most PCs lack GPS hardware. Tap Get Current Location to retry, or drag the red pin if indoors.'
-                    : '⚠️ Low Accuracy (> 100m): Enable Device Location, Precise Location, and Google Location Accuracy in Android Settings, and move near a window or outdoors before tapping Get Current Location.'}
+                    ? 'Windows desktop/laptop browsers rely on Windows Location Services (Wi-Fi/network positioning, or an attached GPS if present) because most PCs lack GPS hardware. Ensure Wi-Fi and Windows Location Services are ON, or drag the red pin.'
+                    : 'Enable Device Location, Precise Location, and Google Location Accuracy in Android Settings, and move near a window or outdoors before tapping Get Current Location.'}
                 </div>
               )}
 
