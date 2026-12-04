@@ -26,6 +26,59 @@ class MarkerFlowable(Flowable):
         pass
 
 
+class DotLeaderRow(Flowable):
+    """Draws a TOC / LOF / LOT line with crisp right-aligned dot leaders matching Defect X."""
+    def __init__(self, text, page_num, font_name='Times-Roman', font_size=10.5, left_indent=0, width=460):
+        super().__init__()
+        self.text = text
+        self.page_num = str(page_num)
+        self.font_name = font_name
+        self.font_size = font_size
+        self.left_indent = left_indent
+        self.width = width
+        self.height = 14.5
+
+    def wrap(self, availWidth, availHeight):
+        self.width = availWidth
+        return (self.width, self.height)
+
+    def draw(self):
+        c = self.canv
+        c.saveState()
+        c.setFillColor(BLACK)
+        c.setFont(self.font_name, self.font_size)
+
+        y = 3.5
+        max_text_w = self.width - self.left_indent - 36
+        txt = self.text
+        while c.stringWidth(txt, self.font_name, self.font_size) > max_text_w and len(txt) > 10:
+            txt = txt[:-4] + "..."
+
+        c.drawString(self.left_indent, y, txt)
+        text_end = self.left_indent + c.stringWidth(txt, self.font_name, self.font_size)
+
+        c.setFont('Times-Roman', self.font_size)
+        page_w = c.stringWidth(self.page_num, 'Times-Roman', self.font_size)
+        page_start = self.width - page_w
+        c.drawRightString(self.width, y, self.page_num)
+
+        # Draw spaced dots between text_end and page_start
+        dot_gap_start = text_end + 4
+        dot_gap_end = page_start - 4
+        if dot_gap_end > dot_gap_start:
+            dot_str = "."
+            step = c.stringWidth(". ", 'Times-Roman', self.font_size)
+            if step <= 0:
+                step = 5.0
+            # Align dots on a fixed grid so columns of dots look vertical like Word!
+            first_x = ((int(dot_gap_start / step)) + 1) * step
+            x = first_x
+            while x < dot_gap_end - 2:
+                c.drawString(x, y, dot_str)
+                x += step
+        c.restoreState()
+
+
 def get_defectx_styles():
     base = getSampleStyleSheet()
     S = {}

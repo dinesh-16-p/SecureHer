@@ -2,7 +2,7 @@ import os
 from reportlab.lib import colors
 from reportlab.platypus import Paragraph, PageBreak, Spacer, Table, TableStyle, Image as RLImage
 from defectx_report_styles import (
-    BLACK, MarkerFlowable, make_data_table, make_equation
+    BLACK, MarkerFlowable, DotLeaderRow, make_data_table, make_equation
 )
 
 TEAM_MEMBERS = [
@@ -195,75 +195,71 @@ def build_defectx_part1(story, S, page_map=None):
     story.append(PageBreak())
 
     # =========================================================================
-    # FRONT PAGES 6-7: TABLE OF CONTENTS (DYNAMIC CHAPTER 1=1 PAGE NUMBERS)
+    # FRONT PAGES 6-7: TABLE OF CONTENTS (DOTTED LEADERS MATCHING DEFECT X)
     # =========================================================================
     story.append(Paragraph("<b>TABLE OF CONTENTS</b>", S['FrontHeading']))
-    toc_rows = []
     toc_entries = [
-        (True,  "c1",   "1. INTRODUCTION"),
-        (False, "s1_1", "1.1 Overview of the Project Domain"),
-        (False, "s1_2", "1.2 Motivation"),
-        (False, "s1_3", "1.3 Objectives"),
-        (False, "s1_4", "1.4 Definitions, Acronyms and Abbreviations"),
-        (False, "s1_5", "1.5 Organisation of the Report"),
-        (True,  "c2",   "2. PRESENT PRACTICES AND TECHNOLOGY"),
-        (False, "s2_1", "2.1 Existing System and Analysis"),
-        (False, "s2_2", "2.2 Problem Statement"),
-        (False, "s2_3", "2.3 Proposed System"),
-        (True,  "c3",   "3. INFORMATION GATHERING"),
-        (False, "s3_1", "3.1 Methods Used to Collect Requirements"),
-        (False, "s3_2", "3.2 Data Sources and Verification Coverage"),
-        (False, "s3_3", "3.3 Key Findings from Information Gathering"),
-        (True,  "c4",   "4. PROJECT SCOPE"),
-        (False, "s4_1", "4.1 In-Scope Features"),
-        (False, "s4_2", "4.2 Out-of-Scope Items"),
-        (False, "s4_3", "4.3 Assumptions and Constraints"),
-        (True,  "c5",   "5. REQUIREMENT ANALYSIS AND FEASIBILITY STUDY"),
-        (False, "s5_1", "5.1 Requirement Analysis"),
-        (False, "s5_2", "5.2 Feasibility Study"),
-        (True,  "c6",   "6. DESIGN AND PLANNING"),
-        (False, "s6_1", "6.1 System Design and Analysis"),
-        (False, "s6_2", "6.2 Effort Estimation"),
-        (True,  "c7",   "7. IMPLEMENTATION AND CODING"),
-        (False, "s7_1", "7.1 Implementation"),
-        (False, "s7_2", "7.2 Coding"),
-        (True,  "c8",   "8. TESTING"),
-        (False, "s8_1", "8.1 Testing Strategy"),
-        (False, "s8_2", "8.2 Test Cases"),
-        (False, "s8_3", "8.3 Traceability to Requirements"),
-        (False, "s8_4", "8.4 Verification Evaluation & Quantitative Metrics"),
-        (True,  "c9",   "9. RISK ANALYSIS"),
-        (False, "s9_1", "9.1 Identified Risks and Mitigation"),
-        (True,  "c10",  "10. LIMITATION AND FUTURE SCOPE"),
-        (False, "s10_1","10.1 Limitations"),
-        (False, "s10_2","10.2 Future Scope"),
-        (True,  "c11",  "11. USER MANUAL"),
-        (False, "s11_1","11.1 Installation"),
-        (False, "s11_2","11.2 Logging In and Managing Profile"),
-        (False, "s11_3","11.3 Activating Emergency SOS"),
-        (False, "s11_4","11.4 Starting Trusted Journey and Locating Nearby Services"),
-        (False, "s11_5","11.5 Evidence Vault and Incident Reports"),
-        (False, "s11_6","11.6 Fake Call Disguise and Helplines"),
-        (False, "s11_7","11.7 Settings, Permissions and Offline Fallback"),
-        (False, "s11_8","11.8 Important Notice"),
-        (True,  "c12",  "12. BIBLIOGRAPHY"),
+        (True,  "c1",   "1. INTRODUCTION", 0),
+        (False, "s1_1", "1.1 Overview of the Project Domain", 18),
+        (False, "s1_2", "1.2 Motivation", 18),
+        (False, "s1_3", "1.3 Objectives", 18),
+        (False, "s1_4", "1.4 Definitions, Acronyms and Abbreviations", 18),
+        (False, "s1_5", "1.5 Organisation of the Report", 18),
+        (True,  "c2",   "2. PRESENT PRACTICES AND TECHNOLOGY", 0),
+        (False, "s2_1", "2.1 Existing System and Analysis", 18),
+        (False, "s2_2", "2.2 Problem Statement", 18),
+        (False, "s2_3", "2.3 Proposed System", 18),
+        (True,  "c3",   "3. INFORMATION GATHERING", 0),
+        (False, "s3_1", "3.1 Methods Used to Collect Requirements", 18),
+        (False, "s3_2", "3.2 Data Sources and Verification Coverage", 18),
+        (False, "s3_3", "3.3 Key Findings from Information Gathering", 18),
+        (True,  "c4",   "4. PROJECT SCOPE", 0),
+        (False, "s4_1", "4.1 In-Scope Features", 18),
+        (False, "s4_2", "4.2 Out-of-Scope Items", 18),
+        (False, "s4_3", "4.3 Assumptions and Constraints", 18),
+        (True,  "c5",   "5. REQUIREMENT ANALYSIS AND FEASIBILITY STUDY", 0),
+        (False, "s5_1", "5.1 Requirement Analysis", 18),
+        (False, "s5_2", "5.2 Feasibility Study", 18),
+        (True,  "c6",   "6. DESIGN AND PLANNING", 0),
+        (False, "s6_1", "6.1 System Design and Analysis", 18),
+        (False, "s6_2", "6.2 Effort Estimation", 18),
+        (True,  "c7",   "7. IMPLEMENTATION AND CODING", 0),
+        (False, "s7_1", "7.1 Implementation", 18),
+        (False, "s7_2", "7.2 Coding", 18),
+        (False, "s7_2_1", "7.2.1 Progressive Satellite GNSS Acquisition & Freshness", 32),
+        (False, "s7_2_2", "7.2.2 Geodesic Circle & MapLibre Sprite Resolver", 32),
+        (False, "s7_2_3", "7.2.3 Native Android DirectSmsPlugin & Web URI Fallback", 32),
+        (False, "s7_2_4", "7.2.4 Multi-Channel SOS, Brevo Email & FCM Push Dispatch", 32),
+        (False, "s7_2_5", "7.2.5 Midnight Rollover Trusted Journey Countdown", 32),
+        (False, "s7_2_6", "7.2.6 Overpass 10 km POI Discovery, Flip Camera & PDF Export", 32),
+        (True,  "c8",   "8. TESTING", 0),
+        (False, "s8_1", "8.1 Testing Strategy", 18),
+        (False, "s8_2", "8.2 Test Cases", 18),
+        (False, "s8_3", "8.3 Traceability to Requirements", 18),
+        (False, "s8_4", "8.4 Verification Evaluation & Quantitative Metrics", 18),
+        (True,  "c9",   "9. RISK ANALYSIS", 0),
+        (False, "s9_1", "9.1 Identified Risks and Mitigation", 18),
+        (True,  "c10",  "10. LIMITATION AND FUTURE SCOPE", 0),
+        (False, "s10_1","10.1 Limitations", 18),
+        (False, "s10_2","10.2 Future Scope", 18),
+        (True,  "c11",  "11. USER MANUAL", 0),
+        (False, "s11_1","11.1 Installation", 18),
+        (False, "s11_2","11.2 Logging In and Managing Profile", 18),
+        (False, "s11_3","11.3 Activating Emergency SOS", 18),
+        (False, "s11_4","11.4 Starting Trusted Journey and Locating Nearby Services", 18),
+        (False, "s11_5","11.5 Evidence Vault and Incident Reports", 18),
+        (False, "s11_6","11.6 Fake Call Disguise and Helplines", 18),
+        (False, "s11_7","11.7 Settings, Permissions and Offline Fallback", 18),
+        (False, "s11_8","11.8 Important Notice", 18),
+        (True,  "c12",  "12. BIBLIOGRAPHY", 0),
     ]
-    for is_ch, key, title in toc_entries:
-        add_toc_row(toc_rows, title, pg(key), S, is_chapter=is_ch)
-
-    t_toc = Table(toc_rows, colWidths=[415, 45])
-    t_toc.setStyle(TableStyle([
-        ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
-        ('TOPPADDING', (0, 0), (-1, -1), 1.5),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5),
-        ('LEFTPADDING', (0, 0), (-1, -1), 0),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-    ]))
-    story.append(t_toc)
+    for is_ch, key, title, indent in toc_entries:
+        fn = 'Times-Bold' if is_ch else 'Times-Roman'
+        story.append(DotLeaderRow(title, pg(key), font_name=fn, font_size=10.5, left_indent=indent))
     story.append(PageBreak())
 
     # =========================================================================
-    # FRONT PAGE 8: LIST OF FIGURES (NO PAGE NUMBER)
+    # FRONT PAGE 8: LIST OF FIGURES (DOTTED LEADERS MATCHING DEFECT X)
     # =========================================================================
     story.append(Paragraph("<b>LIST OF FIGURES</b>", S['FrontHeading']))
     fig_entries = [
@@ -291,23 +287,15 @@ def build_defectx_part1(story, S, page_map=None):
         ("f8_2",  "Figure 8.2: Codebase LOC Distribution and Analytical Channel Survivability"),
         ("f11_1", "Figure 11.1: Login Screen"),
         ("f11_2", "Figure 11.2: Create Account & Emergency Contact Setup Screen"),
-        ("f11_3", "Figure 11.3: Mobile Viewport Hero & Quick Start Screen"),
-        ("f11_4", "Figure 11.4: Emergency Helplines Footer (112 & 1091 Access)"),
+        ("f11_3", "Figure 11.3: Mobile Viewport Safety Access & Sign-In"),
+        ("f11_4", "Figure 11.4: Emergency Helplines Footer (112 & 1091 Direct Access)"),
     ]
-    lof_rows = [[Paragraph(lbl, S['BodyLeft']), Paragraph(pg(key), S['TocPage'])] for key, lbl in fig_entries]
-    t_lof = Table(lof_rows, colWidths=[415, 45])
-    t_lof.setStyle(TableStyle([
-        ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
-        ('TOPPADDING', (0, 0), (-1, -1), 1.5),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5),
-        ('LEFTPADDING', (0, 0), (-1, -1), 0),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-    ]))
-    story.append(t_lof)
+    for key, lbl in fig_entries:
+        story.append(DotLeaderRow(lbl, pg(key), font_name='Times-Roman', font_size=10.5, left_indent=0))
     story.append(PageBreak())
 
     # =========================================================================
-    # FRONT PAGE 9: LIST OF TABLES (NO PAGE NUMBER)
+    # FRONT PAGE 9: LIST OF TABLES (DOTTED LEADERS MATCHING DEFECT X)
     # =========================================================================
     story.append(Paragraph("<b>LIST OF TABLES</b>", S['FrontHeading']))
     tab_entries = [
@@ -323,7 +311,7 @@ def build_defectx_part1(story, S, page_map=None):
         ("t5_1",  "Table 5.1: User roles"),
         ("t6_1",  "Table 6.1: Key algorithm and system parameters (from the SRS)"),
         ("t6_2",  "Table 6.2: Main stored entities and key fields"),
-        ("t6_3",  "Table 6.3: Basic COCOMO estimate for actual codebase size (16.6 KLOC total / 5.3 KLOC core)"),
+        ("t6_3",  "Table 6.3: Basic COCOMO estimate for actual codebase size (5.3 KLOC core / 16.6 KLOC full)"),
         ("t6_4",  "Table 6.4: Planned distribution of effort by phase"),
         ("t7_1",  "Table 7.1: Logical modules of the application"),
         ("t7_2",  "Table 7.2: Frameworks, APIs and cloud gateways used in the application"),
@@ -335,16 +323,8 @@ def build_defectx_part1(story, S, page_map=None):
         ("t9_1",  "Table 9.1: Risk register"),
         ("t10_1", "Table 10.1: Planned future enhancements"),
     ]
-    lot_rows = [[Paragraph(lbl, S['BodyLeft']), Paragraph(pg(key), S['TocPage'])] for key, lbl in tab_entries]
-    t_lot = Table(lot_rows, colWidths=[415, 45])
-    t_lot.setStyle(TableStyle([
-        ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
-        ('TOPPADDING', (0, 0), (-1, -1), 2),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-        ('LEFTPADDING', (0, 0), (-1, -1), 0),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-    ]))
-    story.append(t_lot)
+    for key, lbl in tab_entries:
+        story.append(DotLeaderRow(lbl, pg(key), font_name='Times-Roman', font_size=10.5, left_indent=0))
     story.append(PageBreak())
 
     # =========================================================================

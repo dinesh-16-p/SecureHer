@@ -396,10 +396,12 @@ def build_defectx_part2(story, S):
     story.append(MarkerFlowable('toc', 's7_2'))
     story.append(Paragraph("7.2 Coding", S['SecHeading']))
     story.append(Paragraph(
-        "The boxed algorithms below capture the verified core engineering logic implemented across SecureHer’s services, Android Java plugin, and FastAPI backend.",
+        "The algorithms below describe, step by step, the core engineering logic of SecureHer across GPS telemetry, MapLibre WebGL resilience, Android hardware telephony, multi-channel SOS dispatch, Trusted Journey midnight math, and SHA-256 evidence capture.",
         S['Body']
     ))
 
+    story.append(MarkerFlowable('toc', 's7_2_1'))
+    story.append(Paragraph("7.2.1 Progressive satellite GNSS acquisition & freshness", S['SubSecHeading']))
     for el in make_algo_box("Algorithm 7.2: Progressive Satellite GNSS Acquisition & Freshness Classification", [
         "Input: enableHighAccuracy = true, targetAccuracy = 25 m, maxAgeMs = 120,000 ms",
         "Output: Calibrated location fix { lat, lng, accuracy, accuracyCategory, isFresh }",
@@ -415,6 +417,8 @@ def build_defectx_part2(story, S):
     ], S):
         story.append(el)
 
+    story.append(MarkerFlowable('toc', 's7_2_2'))
+    story.append(Paragraph("7.2.2 Geodesic circle & MapLibre sprite resolver", S['SubSecHeading']))
     for el in make_algo_box("Algorithm 7.3: Geodesic Circle & MapLibre Missing-Sprite Resolver", [
         "CREATE_GEOJSON_CIRCLE(lng, lat, radiusMeters, points = 64)",
         "1.  If coords invalid or radiusMeters <= 0, return empty FeatureCollection.",
@@ -430,6 +434,8 @@ def build_defectx_part2(story, S):
     ], S):
         story.append(el)
 
+    story.append(MarkerFlowable('toc', 's7_2_3'))
+    story.append(Paragraph("7.2.3 Native Android DirectSmsPlugin & Web URI fallback", S['SubSecHeading']))
     for el in make_algo_box("Algorithm 7.4: Native Android DirectSmsPlugin & Web URI Fallback", [
         "Input: recipientPhone, userName, location (nullable)",
         "Output: { sent/status, recipient, smsUri }",
@@ -446,6 +452,8 @@ def build_defectx_part2(story, S):
     ], S):
         story.append(el)
 
+    story.append(MarkerFlowable('toc', 's7_2_4'))
+    story.append(Paragraph("7.2.4 Multi-channel SOS, Brevo email & FCM push dispatch", S['SubSecHeading']))
     for el in make_algo_box("Algorithm 7.5: Parallel SOS Escalation, Siren & Brevo Email Dispatch", [
         "Input: Emergency contacts K[], calibrated fix L, triggerType",
         "Output: Immutable Firestore event + multi-channel dispatch audit",
@@ -461,6 +469,8 @@ def build_defectx_part2(story, S):
     ], S):
         story.append(el)
 
+    story.append(MarkerFlowable('toc', 's7_2_5'))
+    story.append(Paragraph("7.2.5 Midnight rollover Trusted Journey countdown", S['SubSecHeading']))
     for el in make_algo_box("Algorithm 7.6: Midnight Rollover Trusted Journey Calculation", [
         "Input: journey { startedAt, expectedArrivalAt, status }, currentEpoch",
         "Output: remainingMs, isOverdue",
@@ -474,6 +484,8 @@ def build_defectx_part2(story, S):
     ], S):
         story.append(el)
 
+    story.append(MarkerFlowable('toc', 's7_2_6'))
+    story.append(Paragraph("7.2.6 Overpass 10 km POI discovery, flip camera & PDF export", S['SubSecHeading']))
     for el in make_algo_box("Algorithm 7.7: Overpass 10 km Emergency POI Discovery & Flip Camera SHA-256", [
         "NEARBY_POI_DISCOVERY(lat, lng, radiusKm = 10)",
         "1.  Build Overpass QL union query for police, hospital & fire_station nodes.",

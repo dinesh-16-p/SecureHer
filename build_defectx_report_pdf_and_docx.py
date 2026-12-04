@@ -5,7 +5,7 @@ import shutil
 import pypdf
 import docx
 from docx.shared import Inches, Pt, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.section import WD_SECTION
 from docx.oxml import OxmlElement, parse_xml
@@ -18,7 +18,7 @@ from reportlab.platypus import (
 )
 from reportlab.pdfgen import canvas
 
-from defectx_report_styles import get_defectx_styles, MarkerFlowable
+from defectx_report_styles import get_defectx_styles, MarkerFlowable, DotLeaderRow
 from defectx_sections_p1 import build_defectx_part1
 from defectx_sections_p2 import build_defectx_part2
 from defectx_sections_p3 import build_defectx_part3
@@ -390,6 +390,22 @@ def build_word_from_story(story, out_docx_paths):
                 sp.paragraph_format.space_after = Pt(min(18, f.height * 0.4))
             continue
 
+        if isinstance(f, DotLeaderRow):
+            p = doc.add_paragraph()
+            p.paragraph_format.left_indent = Inches(f.left_indent / 72.0)
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(2)
+            p.paragraph_format.tab_stops.add_tab_stop(Inches(6.47), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+            is_bold = ('Bold' in f.font_name)
+            r1 = p.add_run(f.text + "\t")
+            r1.bold = is_bold
+            r1.font.name = 'Times New Roman'
+            r1.font.size = Pt(f.font_size)
+            r2 = p.add_run(f.page_num)
+            r2.font.name = 'Times New Roman'
+            r2.font.size = Pt(f.font_size)
+            continue
+
         if isinstance(f, RLParagraph):
             p = doc.add_paragraph()
             render_paragraph_into(p, f)
@@ -473,7 +489,13 @@ def main():
         "public/SecureHer_Comprehensive_70Page_Project_Report.pdf",
         "public/SecureHer_Project_Report_Live.pdf",
         "videos/SecureHer_Comprehensive_70Page_Project_Report.pdf",
+        "videos/SecureHer_Project_Report_DefectX_Format.pdf",
         r"C:\Users\DINESH 07\Videos\SecureHer_Comprehensive_70Page_Project_Report.pdf",
+        r"C:\Users\DINESH 07\Videos\SecureHer_Project_Report_DefectX_Format.pdf",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Comprehensive_70Page_Project_Report.pdf",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Project_Report_DefectX_Format.pdf",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Report\SecureHer_Comprehensive_70Page_Project_Report.pdf",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Report\SecureHer_Project_Report_DefectX_Format.pdf",
         r"C:\Users\DINESH 07\Desktop\SecureHer_Project_Report_Final.pdf" if os.path.exists(r"C:\Users\DINESH 07\Desktop") else None,
         r"C:\Users\DINESH 07\.gemini\antigravity\brain\6e86a8e7-2bfd-406a-8186-a1947d709462\SecureHer_Comprehensive_70Page_Project_Report.pdf",
     ]
@@ -498,8 +520,18 @@ def main():
         "public/SecureHer_College_Project_Report.docx",
         "public/SecureHer_Final_Project_Report.docx",
         "videos/SecureHer_Comprehensive_70Page_Project_Report.docx",
+        "videos/SecureHer_Project_Report_DefectX_Format.docx",
         r"C:\Users\DINESH 07\Videos\SecureHer_Comprehensive_70Page_Project_Report_Final.docx",
         r"C:\Users\DINESH 07\Videos\SecureHer_Comprehensive_70Page_Project_Report.docx",
+        r"C:\Users\DINESH 07\Videos\SecureHer_Project_Report_DefectX_Format.docx",
+        r"C:\Users\DINESH 07\Videos\SecureHer_Comprehensive_70Page_Project_Report_Updated.docx",
+        r"C:\Users\DINESH 07\Videos\SecureHer_Comprehensive_70Page_University_Report.docx",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Comprehensive_70Page_Project_Report.docx",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Project_Report_DefectX_Format.docx",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Final_Project_Report.docx",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Project_Report_Live.docx",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Report\SecureHer_Comprehensive_70Page_Project_Report.docx",
+        r"C:\Users\DINESH 07\Documents\SecureHer_Report\SecureHer_Project_Report_DefectX_Format.docx",
         r"C:\Users\DINESH 07\.gemini\antigravity\brain\6e86a8e7-2bfd-406a-8186-a1947d709462\SecureHer_Comprehensive_70Page_Project_Report.docx",
     ]
     build_word_from_story(story, docx_targets)
