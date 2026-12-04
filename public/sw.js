@@ -8,7 +8,7 @@
  * - NEVER caches Firestore requests, incident reports, evidence media, or personal tokens.
  */
 
-const CACHE_NAME = 'secureher-app-shell-v1';
+const CACHE_NAME = 'secureher-app-shell-v2';
 
 // Public static assets safe for offline application shell
 const APP_SHELL_ASSETS = [

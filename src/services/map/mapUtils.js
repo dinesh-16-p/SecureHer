@@ -173,9 +173,8 @@ const EMPTY_FALLBACK_PIXEL = {
 export function configureMapMissingImageResolver(map) {
   if (!map) return;
 
-  // Pre-add common missing icon identifiers like space or empty string
+  // Pre-add space fallback icon identifier (MapLibre v6 rejects empty string '' with "Missing required image id")
   try {
-    if (!map.hasImage('')) map.addImage('', EMPTY_FALLBACK_PIXEL);
     if (!map.hasImage(' ')) map.addImage(' ', EMPTY_FALLBACK_PIXEL);
   } catch (_) {}
 
@@ -183,9 +182,11 @@ export function configureMapMissingImageResolver(map) {
   if (typeof map.setMissingStyleImageResolver === 'function') {
     try {
       map.setMissingStyleImageResolver((id) => {
-        if (id != null && !map.hasImage(id)) {
+        if (typeof id === 'string' && id.length > 0) {
           try {
-            map.addImage(id, EMPTY_FALLBACK_PIXEL);
+            if (!map.hasImage(id)) {
+              map.addImage(id, EMPTY_FALLBACK_PIXEL);
+            }
           } catch (_) {}
         }
       });
@@ -196,9 +197,11 @@ export function configureMapMissingImageResolver(map) {
   if (typeof map.on === 'function') {
     map.on('styleimagemissing', (e) => {
       const id = e?.id;
-      if (id != null && !map.hasImage(id)) {
+      if (typeof id === 'string' && id.length > 0) {
         try {
-          map.addImage(id, EMPTY_FALLBACK_PIXEL);
+          if (!map.hasImage(id)) {
+            map.addImage(id, EMPTY_FALLBACK_PIXEL);
+          }
         } catch (_) {}
       }
     });
