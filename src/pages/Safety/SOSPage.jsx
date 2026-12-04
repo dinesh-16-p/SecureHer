@@ -358,11 +358,12 @@ const SOSPage = () => {
                     <span style={{ color: '#2E7D32', fontWeight: 700 }}>
                       {sosStatus.smsPlatform === 'android'
                         ? 'Handed to Cellular Carrier Radio ✓'
-                        : 'Sent via Twilio SMS ✓'}
+                        : `Emergency SMS Submitted (${sosStatus.smsDeliveryStatus || 'QUEUED'}) ✓`}
                     </span>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
                       To: {sosStatus.smsRecipient || primaryEmergencyContact?.phone}{' '}
-                      ({sosStatus.smsPlatform === 'android' ? 'Direct Android SMS' : 'Twilio Cloud SMS'})
+                      ({sosStatus.smsPlatform === 'android' ? 'Direct Android SMS' : 'Twilio Programmable SMS'})
+                      {sosStatus.twilioMessageSid ? ` • SID: ${sosStatus.twilioMessageSid.slice(0, 10)}…` : ''}
                     </div>
                   </div>
                 ) : sosStatus.smsStatus === 'dispatching' ? (

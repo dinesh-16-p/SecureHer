@@ -259,9 +259,13 @@ export const sendSOSSmsAlert = async ({
         channel: 'sms',
         platform: 'twilio',
         status: result.smsStatus || 'dispatched_to_carrier',
+        deliveryStatus: result.deliveryStatus || 'QUEUED',
+        twilioMessageSid: result.twilioMessageSid || (result.sids && result.sids[0]) || null,
         sentCount: result.sentCount || 1,
         recipients: result.recipients || [],
-        message: result.message || 'Emergency SMS queued via Twilio.'
+        results: result.results || [],
+        trialTemplateUsed: Boolean(result.trialTemplateUsed),
+        message: result.message || 'Emergency SMS submitted to Twilio.'
       };
     }
 
@@ -270,8 +274,11 @@ export const sendSOSSmsAlert = async ({
       channel: 'sms',
       platform: 'twilio',
       status: result.smsStatus || 'failed',
-      error: result.detail || result.message || `HTTP ${response.status}`,
-      message: result.detail || result.message || 'Backend SMS gateway rejected dispatch.'
+      deliveryStatus: result.deliveryStatus || 'FAILED',
+      errorCode: result.errorCode || null,
+      error: result.detail || result.errorMessage || result.message || `HTTP ${response.status}`,
+      results: result.results || [],
+      message: result.detail || result.errorMessage || result.message || 'Backend SMS gateway rejected dispatch.'
     };
   } catch (err) {
     return {

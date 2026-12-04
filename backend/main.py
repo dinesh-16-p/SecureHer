@@ -4,11 +4,21 @@ import logging
 import re
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Header, status
+from urllib.parse import parse_qs
+from fastapi import FastAPI, HTTPException, Header, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import requests
 from dotenv import load_dotenv
+from services.twilio_sms_service import (
+    is_twilio_configured,
+    validate_and_dedupe_recipients,
+    check_and_record_sms_rate_limit,
+    send_emergency_sms_batch,
+    validate_twilio_signature,
+    map_twilio_status,
+    describe_twilio_error,
+)
 
 # Configure structured logging
 logging.basicConfig(
@@ -200,7 +210,7 @@ def health_check():
     """Health check endpoint verifying backend connectivity and service readiness"""
     brevo_configured = bool(BREVO_API_KEY and len(BREVO_API_KEY) > 10 and BREVO_SENDER_EMAIL)
     gemini_configured = bool(GEMINI_API_KEY and len(GEMINI_API_KEY) > 10)
-    twilio_configured = bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER)
+    twilio_configured = is_twilio_configured()
     telegram_configured = bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS)
     return {
         "status": "healthy",
@@ -748,138 +758,163 @@ def share_journey_update(req: JourneyShareRequest, authorization: Optional[str] 
             "error": str(e)
         }
 
-def _normalize_e164_phone(raw_phone: str) -> str:
-    cleaned = re.sub(r"[\s\-\(\)\.]", "", (raw_phone or "").strip())
-    if not cleaned:
-        return ""
-    if cleaned.startswith("+"):
-        return cleaned
-    # Default 10-digit Indian mobile numbers to +91 if country code omitted
-    if len(cleaned) == 10 and cleaned.isdigit():
-        return f"+91{cleaned}"
-    return f"+{cleaned}" if cleaned.isdigit() else ""
+def _get_authorized_contact_phones(uid: Optional[str]) -> Optional[set]:
+    """Fetch registered emergency contact numbers from Firestore when Admin SDK is available."""
+    if not uid or not firestore_client:
+        return None
+    try:
+        docs = firestore_client.collection("users").document(uid).collection("emergencyContacts").stream()
+        allowed = set()
+        for d in docs:
+            data = d.to_dict() or {}
+            if data.get("enabled", True) is False:
+                continue
+            valid, _ = validate_and_dedupe_recipients([data.get("phone", "")])
+            allowed.update(valid)
+        return allowed
+    except Exception as exc:
+        logger.warning("Firestore authorized contact lookup note: %s", exc)
+        return None
+
+
+def _update_sos_event_sms_fields(uid: Optional[str], event_id: Optional[str], fields: Dict[str, Any]) -> None:
+    if not uid or not event_id or not firestore_client:
+        return
+    try:
+        event_ref = firestore_client.collection("users").document(uid).collection("safetyEvents").document(event_id)
+        event_ref.set({**fields, "updatedAt": datetime.now(timezone.utc).isoformat()}, merge=True)
+    except Exception as exc:
+        logger.warning("Firestore safetyEvent SMS update note: %s", exc)
+
+
+def _build_public_callback_url(request: Optional[Request], uid: Optional[str], event_id: Optional[str]) -> Optional[str]:
+    if not request or not uid or not event_id:
+        return None
+    proto = request.headers.get("x-forwarded-proto", "https")
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if not host or "localhost" in host or "127.0.0.1" in host:
+        return None
+    return f"{proto}://{host}/api/twilio/status?userId={uid}&sosEventId={event_id}"
+
 
 @app.post("/api/sos/sms")
-def send_sos_sms_alert(req: SOSSmsRequest, authorization: Optional[str] = Header(None)):
+def send_sos_sms_alert(
+    req: SOSSmsRequest,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
     """
-    Dispatches Emergency SOS SMS via Twilio REST API for Web/PWA users.
-    Requires Firebase Auth ID token when FIREBASE_API_KEY is configured.
+    Dispatches Emergency SOS SMS via Twilio Programmable Messaging SDK.
+    Enforces Firebase Auth, E.164 deduplication, authorized-contact check (when Firestore Admin is active),
+    rate limiting, and accurate QUEUED/SENT/FAILED/BLOCKED reporting.
     """
     logger.info("Received SOS SMS alert dispatch request")
     auth_user = require_authenticated_user(authorization, "emergency SOS SMS dispatch")
+    sender_uid = auth_user.get("uid") if auth_user else None
     user_name = auth_user.get("displayName") if auth_user and auth_user.get("displayName") else (req.userName or "SecureHer User")
+
+    rate_err = check_and_record_sms_rate_limit(sender_uid or "")
+    if rate_err:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=rate_err)
 
     raw_numbers = list(req.recipients or [])
     if req.recipientPhone:
         raw_numbers.insert(0, req.recipientPhone)
 
-    valid_numbers = []
-    for num in raw_numbers:
-        norm = _normalize_e164_phone(num)
-        if norm and re.match(r"^\+[0-9]{7,15}$", norm) and norm not in valid_numbers:
-            valid_numbers.append(norm)
+    valid_numbers, invalid_numbers = validate_and_dedupe_recipients(raw_numbers)
+
+    # Restrict recipients to user's Firestore emergency contacts when Firestore Admin is active
+    authorized_set = _get_authorized_contact_phones(sender_uid)
+    if authorized_set is not None and authorized_set:
+        filtered = [n for n in valid_numbers if n in authorized_set]
+        if not filtered:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Requested phone number is not in your registered emergency contacts."
+            )
+        valid_numbers = filtered
 
     if not valid_numbers:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No valid emergency contact phone number provided."
+            detail="No valid E.164 emergency contact phone number provided."
         )
 
-    if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
-        return {
-            "success": False,
-            "smsStatus": "missing_credentials",
-            "sentCount": 0,
-            "recipients": valid_numbers,
-            "message": "Twilio SMS credentials are not configured on the backend."
-        }
+    callback_url = _build_public_callback_url(request, sender_uid, req.eventId)
+    ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    time_str = ist.strftime("%d %b %Y, %I:%M:%S %p IST")
 
-    sms_body = f"EMERGENCY! {user_name} needs help. Contact immediately."
-    if req.latitude is not None and req.longitude is not None:
-        acc_note = f" (+/-{int(round(req.accuracy))}m)" if req.accuracy is not None else ""
-        if req.isStale:
-            acc_note += " [Stale]"
-        sms_body += f" Location{acc_note}: https://maps.google.com/?q={req.latitude:.5f},{req.longitude:.5f}"
-    else:
-        sms_body += " (GPS unavailable)"
+    batch_result = send_emergency_sms_batch(
+        recipients=valid_numbers,
+        user_name=user_name,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        timestamp_str=time_str,
+        status_callback_url=callback_url,
+    )
+    batch_result["invalidNumbersSkipped"] = invalid_numbers
 
-    twilio_url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
-    sent_to = []
-    failed_to = []
-    sids = []
+    # Server-side Firestore audit write (when Firestore Admin SDK is initialized)
+    _update_sos_event_sms_fields(sender_uid, req.eventId, {
+        "userId": sender_uid,
+        "sosEventId": req.eventId,
+        "smsStatus": batch_result.get("smsStatus"),
+        "deliveryStatus": batch_result.get("deliveryStatus"),
+        "twilioMessageSid": batch_result.get("twilioMessageSid"),
+        "recipients": batch_result.get("recipients", valid_numbers),
+        "recipientPhone": valid_numbers[0] if valid_numbers else None,
+        "smsResults": batch_result.get("results", []),
+        "errorCode": batch_result.get("errorCode"),
+        "errorMessage": batch_result.get("errorMessage"),
+    })
 
-    for dest in valid_numbers:
-        try:
-            resp = requests.post(
-                twilio_url,
-                auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
-                data={"To": dest, "From": TWILIO_FROM_NUMBER, "Body": sms_body},
-                timeout=10
-            )
-            if resp.status_code in [200, 201]:
-                resp_json = resp.json() if resp.text else {}
-                sent_to.append(dest)
-                if resp_json.get("sid"):
-                    sids.append(resp_json["sid"])
-            elif resp.status_code == 400 and "572006" in (resp.text or ""):
-                # Twilio Trial accounts restrict Body to predefined template names (e.g. sms_internal_alerts / sms_appointment_reminders)
-                env_tpl = os.getenv("TWILIO_TRIAL_TEMPLATE", "").strip()
-                candidates = [env_tpl] if env_tpl else []
-                for fallback_tpl in ["sms_internal_alerts", "sms_internal_alert", "internal_alerts", "sms_appointment_reminders"]:
-                    if fallback_tpl not in candidates:
-                        candidates.append(fallback_tpl)
-                sent_via_tpl = False
-                last_err = ""
-                for tpl in candidates:
-                    logger.info("Twilio Trial 572006 detected; retrying %s with template '%s'", dest, tpl)
-                    retry_resp = requests.post(
-                        twilio_url,
-                        auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
-                        data={"To": dest, "From": TWILIO_FROM_NUMBER, "Body": tpl},
-                        timeout=10
-                    )
-                    if retry_resp.status_code in [200, 201]:
-                        retry_json = retry_resp.json() if retry_resp.text else {}
-                        sent_to.append(dest)
-                        if retry_json.get("sid"):
-                            sids.append(retry_json["sid"])
-                        sent_via_tpl = True
-                        break
-                    last_err = retry_resp.text[:250] if retry_resp.text else f"HTTP {retry_resp.status_code}"
-                    if retry_resp.status_code != 400 or "572006" not in last_err:
-                        break
-                if not sent_via_tpl:
-                    logger.warning("Twilio rejected trial template SMS to %s: %s", dest, last_err)
-                    failed_to.append({"phone": dest, "error": last_err})
-            else:
-                err_msg = resp.text[:250] if resp.text else f"HTTP {resp.status_code}"
-                logger.warning("Twilio rejected SMS to %s: %s", dest, err_msg)
-                failed_to.append({"phone": dest, "error": err_msg})
-        except Exception as exc:
-            logger.error("Twilio connection error for %s: %s", dest, exc)
-            failed_to.append({"phone": dest, "error": str(exc)})
+    return batch_result
 
-    if sent_to:
-        return {
-            "success": True,
-            "smsStatus": "dispatched_to_carrier",
-            "platform": "twilio",
-            "sentCount": len(sent_to),
-            "recipients": sent_to,
-            "failedRecipients": failed_to,
-            "sids": sids,
-            "message": f"Emergency SMS queued via Twilio for {', '.join(sent_to)}."
-        }
 
-    return {
-        "success": False,
-        "smsStatus": "failed",
-        "platform": "twilio",
-        "sentCount": 0,
-        "recipients": valid_numbers,
-        "failedRecipients": failed_to,
-        "message": failed_to[0]["error"] if failed_to else "Twilio SMS dispatch failed."
-    }
+@app.post("/api/twilio/status")
+async def twilio_delivery_status_callback(request: Request):
+    """
+    Receives Twilio Message Status Callbacks (QUEUED -> SENT -> DELIVERED / FAILED / UNDELIVERED).
+    Validates X-Twilio-Signature before updating Firestore SOS event status.
+    """
+    raw_body = (await request.body()).decode("utf-8", errors="replace")
+    parsed_qs = parse_qs(raw_body, keep_blank_values=True)
+    params = {k: v[0] if v else "" for k, v in parsed_qs.items()}
+    signature = request.headers.get("x-twilio-signature", "")
+
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme or "https")
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    full_url = f"{proto}://{host}{request.url.path}"
+    if request.url.query:
+        full_url = f"{full_url}?{request.url.query}"
+
+    if not validate_twilio_signature(full_url, params, signature):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid Twilio webhook signature."
+        )
+
+    message_sid = params.get("MessageSid", "").strip()
+    if not message_sid:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing MessageSid.")
+
+    delivery_status = map_twilio_status(params.get("MessageStatus"))
+    err_code_raw = params.get("ErrorCode")
+    err_code = int(err_code_raw) if err_code_raw and err_code_raw.isdigit() else None
+    _, safe_err_msg = describe_twilio_error(err_code, params.get("ErrorMessage", "")) if (err_code or params.get("ErrorMessage")) else (delivery_status, None)
+
+    user_id = request.query_params.get("userId")
+    sos_event_id = request.query_params.get("sosEventId")
+
+    _update_sos_event_sms_fields(user_id, sos_event_id, {
+        "twilioMessageSid": message_sid,
+        "deliveryStatus": delivery_status,
+        "errorCode": err_code,
+        "errorMessage": safe_err_msg,
+    })
+
+    logger.info("Twilio status callback processed: sid=%s status=%s", message_sid, delivery_status)
+    return {"received": True, "messageSid": message_sid, "deliveryStatus": delivery_status}
 
 @app.post("/api/sos/telegram")
 def send_sos_telegram_alert(req: SOSTelegramRequest, authorization: Optional[str] = Header(None)):

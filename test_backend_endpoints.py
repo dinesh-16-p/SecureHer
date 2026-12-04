@@ -6,10 +6,12 @@ Tests FastAPI endpoints directly:
 - /api/journey/share (recipient validation, journey progress)
 """
 
+import os
 import sys
 import unittest
 from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 # Add backend directory to sys.path
 sys.path.insert(0, 'backend')
@@ -18,6 +20,7 @@ from main import (
     send_sos_email_alert, send_sos_sms_alert, send_sos_telegram_alert, secureher_ai_router,
     SOSPushRequest, JourneyShareRequest, SOSEmailRequest, SOSSmsRequest, SOSTelegramRequest, AIRequest
 )
+from services import twilio_sms_service
 
 class TestBackendEndpoints(unittest.TestCase):
 
@@ -254,53 +257,129 @@ class TestBackendEndpoints(unittest.TestCase):
 
     def test_sos_sms_missing_credentials(self):
         """Verify /api/sos/sms handles missing Twilio credentials gracefully"""
+        twilio_sms_service._USER_SMS_TIMESTAMPS.clear()
         req = SOSSmsRequest(recipientPhone="8767877925", latitude=19.076, longitude=72.877)
-        with patch("main.verify_firebase_token", return_value={"uid": "user123"}), \
-             patch("main.TWILIO_ACCOUNT_SID", ""), \
-             patch("main.TWILIO_AUTH_TOKEN", ""), \
-             patch("main.TWILIO_FROM_NUMBER", ""):
+        with patch("main.verify_firebase_token", return_value={"uid": "user_sms_1"}), \
+             patch("services.twilio_sms_service.get_twilio_config", return_value={"account_sid": "", "auth_token": "", "phone_number": ""}):
             res = send_sos_sms_alert(req, authorization="Bearer valid_token")
             self.assertFalse(res.get("success"))
             self.assertEqual(res.get("smsStatus"), "missing_credentials")
+            self.assertEqual(res.get("deliveryStatus"), "FAILED")
             self.assertIn("+918767877925", res.get("recipients", []))
 
-    def test_sos_sms_twilio_dispatch_success(self):
-        """Verify /api/sos/sms dispatches via Twilio REST API when credentials are configured"""
-        req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.877, userName="Dinesh")
+    def test_sos_sms_twilio_dispatch_success_and_format(self):
+        """Verify /api/sos/sms dispatches via Twilio with exact Section 4 format and QUEUED status"""
+        twilio_sms_service._USER_SMS_TIMESTAMPS.clear()
+        body = twilio_sms_service.format_sos_sms_body("Dinesh", 19.076, 72.8777, "05 Dec 2026, 12:00 AM IST")
+        self.assertIn("SECUREHER EMERGENCY ALERT!", body)
+        self.assertIn("https://www.google.com/maps?q=19.07600,72.87770", body)
+
+        req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.8777, userName="Dinesh")
         mock_resp = MagicMock()
         mock_resp.status_code = 201
-        mock_resp.text = '{"sid": "SM123456"}'
-        mock_resp.json.return_value = {"sid": "SM123456"}
-        with patch("main.verify_firebase_token", return_value={"uid": "user123", "displayName": "Dinesh"}), \
-             patch("main.TWILIO_ACCOUNT_SID", "AC_test"), \
-             patch("main.TWILIO_AUTH_TOKEN", "auth_test"), \
-             patch("main.TWILIO_FROM_NUMBER", "+17372212163"), \
+        mock_resp.text = '{"sid": "SM123456", "status": "queued"}'
+        mock_resp.json.return_value = {"sid": "SM123456", "status": "queued"}
+        with patch("main.verify_firebase_token", return_value={"uid": "user_sms_2", "displayName": "Dinesh"}), \
+             patch("services.twilio_sms_service.get_twilio_config", return_value={"account_sid": "AC_test", "auth_token": "auth_test", "phone_number": "+17372212163"}), \
+             patch("services.twilio_sms_service.TWILIO_SDK_AVAILABLE", False), \
              patch("requests.post", return_value=mock_resp):
             res = send_sos_sms_alert(req, authorization="Bearer valid_token")
             self.assertTrue(res.get("success"))
             self.assertEqual(res.get("smsStatus"), "dispatched_to_carrier")
-            self.assertEqual(res.get("platform"), "twilio")
+            self.assertEqual(res.get("deliveryStatus"), "QUEUED")
+            self.assertEqual(res.get("twilioMessageSid"), "SM123456")
             self.assertEqual(res.get("sentCount"), 1)
+
+    def test_sos_sms_multiple_recipients_dedupe_and_partial_unverified_21608(self):
+        """Verify multi-contact deduplication, invalid skip, and partial 21608 trial failure"""
+        twilio_sms_service._USER_SMS_TIMESTAMPS.clear()
+        req = SOSSmsRequest(
+            recipients=["+918767877925", "8767877925", "invalid-phone", "+919999999999"],
+            latitude=19.076,
+            longitude=72.8777,
+            userName="Dinesh"
+        )
+        ok_resp = MagicMock()
+        ok_resp.status_code = 201
+        ok_resp.text = '{"sid": "SM_OK_1", "status": "queued"}'
+        ok_resp.json.return_value = {"sid": "SM_OK_1", "status": "queued"}
+
+        unverified_resp = MagicMock()
+        unverified_resp.status_code = 400
+        unverified_resp.text = '{"code": 21608, "message": "The number is unverified."}'
+        unverified_resp.json.return_value = {"code": 21608, "message": "The number is unverified."}
+
+        with patch("main.verify_firebase_token", return_value={"uid": "user_sms_3", "displayName": "Dinesh"}), \
+             patch("services.twilio_sms_service.get_twilio_config", return_value={"account_sid": "AC_test", "auth_token": "auth_test", "phone_number": "+17372212163"}), \
+             patch("services.twilio_sms_service.TWILIO_SDK_AVAILABLE", False), \
+             patch("requests.post", side_effect=[ok_resp, unverified_resp]):
+            res = send_sos_sms_alert(req, authorization="Bearer valid_token")
+            self.assertTrue(res.get("success"))
+            self.assertEqual(res.get("sentCount"), 1)
+            self.assertEqual(res.get("invalidNumbersSkipped"), ["invalid-phone"])
+            self.assertEqual(res["results"][1]["deliveryStatus"], "BLOCKED")
+            self.assertEqual(res["results"][1]["errorCode"], 21608)
 
     def test_sos_sms_twilio_572006_trial_template_fallback(self):
         """Verify /api/sos/sms retries with predefined template when Twilio Trial returns 572006"""
+        twilio_sms_service._USER_SMS_TIMESTAMPS.clear()
         req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.877, userName="Dinesh")
         fail_resp = MagicMock()
         fail_resp.status_code = 400
         fail_resp.text = '{"code":572006,"message":"Invalid template name. Trial accounts can only use predefined SMS templates.","status":400}'
+        fail_resp.json.return_value = {"code": 572006, "message": "Invalid template name."}
         ok_resp = MagicMock()
         ok_resp.status_code = 201
-        ok_resp.text = '{"sid": "SM_TRIAL_123"}'
-        ok_resp.json.return_value = {"sid": "SM_TRIAL_123"}
-        with patch("main.verify_firebase_token", return_value={"uid": "user123", "displayName": "Dinesh"}), \
-             patch("main.TWILIO_ACCOUNT_SID", "AC_test"), \
-             patch("main.TWILIO_AUTH_TOKEN", "auth_test"), \
-             patch("main.TWILIO_FROM_NUMBER", "+17372212163"), \
+        ok_resp.text = '{"sid": "SM_TRIAL_123", "status": "queued"}'
+        ok_resp.json.return_value = {"sid": "SM_TRIAL_123", "status": "queued"}
+        with patch("main.verify_firebase_token", return_value={"uid": "user_sms_4", "displayName": "Dinesh"}), \
+             patch("services.twilio_sms_service.get_twilio_config", return_value={"account_sid": "AC_test", "auth_token": "auth_test", "phone_number": "+17372212163"}), \
+             patch("services.twilio_sms_service.TWILIO_SDK_AVAILABLE", False), \
              patch("requests.post", side_effect=[fail_resp, ok_resp]):
             res = send_sos_sms_alert(req, authorization="Bearer valid_token")
             self.assertTrue(res.get("success"))
+            self.assertTrue(res.get("trialTemplateUsed"))
             self.assertEqual(res.get("smsStatus"), "dispatched_to_carrier")
             self.assertEqual(res.get("sentCount"), 1)
+
+    def test_sos_sms_duplicate_rate_limit_429(self):
+        """Verify rapid duplicate SOS SMS trigger within 10s cooldown returns 429"""
+        twilio_sms_service._USER_SMS_TIMESTAMPS.clear()
+        req = SOSSmsRequest(recipientPhone="+918767877925", latitude=19.076, longitude=72.877)
+        ok_resp = MagicMock()
+        ok_resp.status_code = 201
+        ok_resp.text = '{"sid": "SM_RL_1", "status": "queued"}'
+        ok_resp.json.return_value = {"sid": "SM_RL_1", "status": "queued"}
+        with patch("main.verify_firebase_token", return_value={"uid": "user_rl_test"}), \
+             patch("services.twilio_sms_service.get_twilio_config", return_value={"account_sid": "AC_test", "auth_token": "auth_test", "phone_number": "+17372212163"}), \
+             patch("services.twilio_sms_service.TWILIO_SDK_AVAILABLE", False), \
+             patch("requests.post", return_value=ok_resp):
+            send_sos_sms_alert(req, authorization="Bearer valid_token")
+            with self.assertRaises(HTTPException) as ctx:
+                send_sos_sms_alert(req, authorization="Bearer valid_token")
+            self.assertEqual(ctx.exception.status_code, 429)
+
+    def test_twilio_status_callback_signature_validation_and_update(self):
+        """Verify /api/twilio/status rejects invalid signatures (403) and processes valid DELIVERED callbacks"""
+        client = TestClient(app)
+        resp_bad = client.post(
+            "/api/twilio/status?userId=u1&sosEventId=e1",
+            data={"MessageSid": "SM999", "MessageStatus": "delivered"},
+            headers={"X-Twilio-Signature": "invalid_sig"}
+        )
+        self.assertEqual(resp_bad.status_code, 403)
+
+        mock_fs = MagicMock()
+        with patch("main.validate_twilio_signature", return_value=True), \
+             patch("main.firestore_client", mock_fs):
+            resp_ok = client.post(
+                "/api/twilio/status?userId=u1&sosEventId=e1",
+                data={"MessageSid": "SM999", "MessageStatus": "delivered"},
+                headers={"X-Twilio-Signature": "valid_sig"}
+            )
+            self.assertEqual(resp_ok.status_code, 200)
+            self.assertEqual(resp_ok.json().get("deliveryStatus"), "DELIVERED")
+            mock_fs.collection("users").document("u1").collection("safetyEvents").document("e1").set.assert_called_once()
 
     def test_sos_telegram_requires_auth(self):
         """Security test: /api/sos/telegram must reject missing auth with 401"""

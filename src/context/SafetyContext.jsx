@@ -667,9 +667,16 @@ export const SafetyProvider = ({ children }) => {
       if (user && createdEventId) {
         try {
           await updateSafetyEvent(user.uid, createdEventId, {
+            userId: user.uid,
+            sosEventId: createdEventId,
             smsStatus: smsResult.status || 'failed',
+            deliveryStatus: smsResult.deliveryStatus || (smsResult.success ? 'QUEUED' : 'FAILED'),
+            twilioMessageSid: smsResult.twilioMessageSid || null,
+            smsResults: smsResult.results || [],
+            errorCode: smsResult.errorCode || null,
+            errorMessage: smsResult.error || null,
             smsRecipient: primaryPhone,
-            smsPlatform: smsResult.platform || (isNativeSmsSupported() ? 'android' : 'web'),
+            smsPlatform: smsResult.platform || (isNativeSmsSupported() ? 'android' : 'twilio'),
             emailStatus: emailResult.emailStatus || 'failed',
             emailRecipients: recipientEmails,
             pushStatus: pushResult.pushStatus || 'failed',
@@ -732,6 +739,10 @@ export const SafetyProvider = ({ children }) => {
         eventCreated: !!createdEventId,
         smsDispatched: smsResult.status === 'dispatched_to_carrier',
         smsStatus: smsResult.status,
+        smsDeliveryStatus: smsResult.deliveryStatus || (smsResult.success ? 'QUEUED' : 'FAILED'),
+        twilioMessageSid: smsResult.twilioMessageSid || null,
+        smsResults: smsResult.results || [],
+        smsErrorCode: smsResult.errorCode || null,
         smsError: smsResult.error || null,
         smsMessage: smsResult.message || null,
         smsRecipient: primaryPhone,
