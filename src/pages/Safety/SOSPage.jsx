@@ -356,37 +356,19 @@ const SOSPage = () => {
                 {sosStatus.smsStatus === 'dispatched_to_carrier' ? (
                   <div style={{ textAlign: 'right' }}>
                     <span style={{ color: '#2E7D32', fontWeight: 700 }}>
-                      {sosStatus.smsPlatform === 'twilio'
-                        ? 'Accepted by SMS Gateway (Twilio) ✓'
-                        : 'Handed to Cellular Carrier Radio ✓'}
+                      {sosStatus.smsPlatform === 'android'
+                        ? 'Handed to Cellular Carrier Radio ✓'
+                        : 'Sent via Twilio SMS ✓'}
                     </span>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
                       To: {sosStatus.smsRecipient || primaryEmergencyContact?.phone}{' '}
-                      ({sosStatus.smsPlatform === 'twilio' ? 'Cloud SMS Relay' : 'Direct Android SMS'})
+                      ({sosStatus.smsPlatform === 'android' ? 'Direct Android SMS' : 'Twilio Cloud SMS'})
                     </div>
                   </div>
-                ) : sosStatus.smsStatus === 'unsupported_platform' ? (
-                  <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.25rem' }}>
-                    <span style={{ color: '#B26A00', fontWeight: 600, fontSize: '0.85rem' }}>
-                      Web Browser (Direct SMS Unsupported)
-                    </span>
-                    {sosStatus.smsFallbackUri && (
-                      <a
-                        href={sosStatus.smsFallbackUri}
-                        style={{
-                          backgroundColor: 'var(--color-secondary)',
-                          color: '#FFFFFF',
-                          padding: '0.25rem 0.6rem',
-                          borderRadius: 'var(--radius-sm)',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          textDecoration: 'none'
-                        }}
-                      >
-                        ✉️ Open SMS App Composer
-                      </a>
-                    )}
-                  </div>
+                ) : sosStatus.smsStatus === 'dispatching' ? (
+                  <span style={{ color: '#B26A00', fontSize: '0.85rem', fontStyle: 'italic' }}>
+                    Sending SOS SMS via Twilio...
+                  </span>
                 ) : sosStatus.smsStatus === 'permission_denied' ? (
                   <span style={{ color: 'var(--color-emergency)', fontWeight: 600, fontSize: '0.85rem' }}>
                     SMS Permission Denied (Enable in Android Settings)
@@ -396,8 +378,10 @@ const SOSPage = () => {
                     No Active SIM Card Detected
                   </span>
                 ) : (
-                  <span style={{ color: 'var(--color-emergency)', fontWeight: 600, fontSize: '0.85rem' }}>
-                    {primaryEmergencyContact ? `SMS Failed (${primaryEmergencyContact.phone})` : 'No phone number configured'}
+                  <span style={{ color: 'var(--color-emergency)', fontWeight: 600, fontSize: '0.85rem', textAlign: 'right' }}>
+                    {primaryEmergencyContact
+                      ? (sosStatus.smsError || sosStatus.smsMessage || `Twilio SMS Failed (${primaryEmergencyContact.phone})`)
+                      : 'No phone number configured'}
                   </span>
                 )}
               </div>

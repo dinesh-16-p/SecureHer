@@ -483,14 +483,14 @@ export const SafetyProvider = ({ children }) => {
         }
       }
 
-      // 4. Channel 1: Native Android Direct SMS Dispatch (with Web/PWA transparent fallback)
+      // 4. Channel 1: Native Android Direct SMS Dispatch (or Twilio SMS on Web/PWA)
       let smsResult = {
         success: false,
         status: 'no_contact',
         message: 'No emergency contact phone number configured.'
       };
 
-      if (primaryPhone) {
+      if (primaryPhone && isNativeSmsSupported()) {
         try {
           smsResult = await dispatchEmergencySms({
             recipientPhone: primaryPhone,
@@ -535,7 +535,7 @@ export const SafetyProvider = ({ children }) => {
         }
       }
 
-      // On Web/PWA where native SIM SMS is unsupported, dispatch SMS via Twilio backend gateway
+      // On Web/PWA, dispatch SMS via Twilio backend gateway (no offline sms: composer fallback)
       const webSmsPromise = (!isNativeSmsSupported() && recipientPhones.length > 0)
         ? sendSOSSmsAlert({
             token: idToken,
@@ -548,15 +548,21 @@ export const SafetyProvider = ({ children }) => {
             userName,
             eventId: createdEventId
           }).then((twilioRes) => {
-            if (twilioRes.success) {
-              smsResult = {
-                ...smsResult,
-                ...twilioRes,
-                smsUri: smsResult.smsUri || null
-              };
-            }
+            smsResult = {
+              ...twilioRes,
+              smsUri: null
+            };
             return twilioRes;
-          }).catch(() => null)
+          }).catch((twilioErr) => {
+            smsResult = {
+              success: false,
+              platform: 'twilio',
+              status: 'failed',
+              error: twilioErr?.message || 'Twilio SMS request failed',
+              message: twilioErr?.message || 'Twilio SMS request failed'
+            };
+            return smsResult;
+          })
         : Promise.resolve(null);
 
       // Dispatch Email, Push, and Web SMS in parallel
@@ -671,9 +677,11 @@ export const SafetyProvider = ({ children }) => {
         eventCreated: !!createdEventId,
         smsDispatched: smsResult.status === 'dispatched_to_carrier',
         smsStatus: smsResult.status,
+        smsError: smsResult.error || null,
+        smsMessage: smsResult.message || null,
         smsRecipient: primaryPhone,
-        smsPlatform: smsResult.platform || (isNativeSmsSupported() ? 'android' : 'web'),
-        smsFallbackUri: smsResult.smsUri || null,
+        smsPlatform: smsResult.platform || (isNativeSmsSupported() ? 'android' : 'twilio'),
+        smsFallbackUri: null,
         emailDispatched: emailResult.success,
         emailStatus: emailResult.emailStatus,
         emailRecipients: recipientEmails,
